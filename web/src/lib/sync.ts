@@ -1,4 +1,4 @@
-// Client/server synchronization, as described in docs/estimation.md.
+// Client/server synchronization, as described in ARCHITECTURE.md.
 // The server is authoritative and refuses any write that is not based on its
 // current version; when there is a conflict, the user decides.
 

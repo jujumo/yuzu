@@ -1,0 +1,399 @@
+# Architecture
+
+Yuzu is a vault of Markdown notes encrypted on the client. This document first describes what is common to every client, then what is specific to each one: the webapp, the Android client and the Windows client.
+
+For the reasons behind these choices, the technologies, the cost estimate and the risks, see [docs/estimation.md](docs/estimation.md).
+
+Status: the server and the webapp exist as a prototype. The Android and Windows clients, and the reverse proxy for HTTPS, are planned.
+
+## Common architecture
+
+The server is a plain store of encrypted files. It is authoritative; each client keeps a cache of it. All encryption and decryption happens in the client: the password and the vault key never leave it. This holds for every client and every deployment.
+
+There is no database, on either the client or the server: the vault is a set of Markdown files (fewer than 100 notes) and attachments, encrypted one by one.
+
+A client is made of a **shared core**, the same TypeScript code everywhere, wrapped in a **shell** that differs per platform.
+
+```
+ Client (webapp, Android or Windows)                Server (Docker)
+┌─────────────────────────────────────┐            ┌──────────────────────────────┐
+│ Shell (differs per client)          │            │ yuzu_server (FastAPI)        │
+│  · where the code comes from        │            │  · /api: stores and returns  │
+│  · where the cache is stored        │            │    encrypted files           │
+│  · biometric unlock                 │            │  · checks the access token   │
+├─────────────────────────────────────┤            │  · serves the webapp files   │
+│ Shared core (same code everywhere)  │            │    (used by the webapp only) │
+│                                     │            │                              │
+│ Editor + preview                    │            │ ./data                       │
+│      │ ▲              plaintext     │            │  ├─ auth.json                │
+│      ▼ │                            │            │  ├─ identity.age             │
+│ Vault: age encrypt / decrypt        │  HTTP(S)   │  └─ notes/<id>.md.age        │
+│  (vault key in memory only)         │ ◄────────► │                              │
+│      │ ▲              ciphertext    │ ciphertext │                              │
+│      ▼ │                            │  + token   │                              │
+│ Cache: encrypted files,             │            │                              │
+│  base version, "pending" mark       │            │                              │
+│      │ ▲                            │            │                              │
+│      ▼ │                            │            │                              │
+│ Sync + HTTP client                  │            │                              │
+└─────────────────────────────────────┘            └──────────────────────────────┘
+```
+
+What each side holds:
+
+- **Client**: the password (while typing it), the vault key (in memory, until locking or closing), the notes in plaintext (in memory), and a cache of encrypted files.
+- **Server**: `identity.age` (the vault key, encrypted with the password), one encrypted file per note, and `auth.json` (a salt and the hash of the access token).
+- The server sees how many files there are and how big they are. It sees neither the password, nor the vault key, nor titles, nor content.
+
+### Vault format
+
+- **One encrypted file per note and per attachment**, named with a random identifier. A note's title and tags are in its YAML header, and therefore encrypted with it.
+- **`notes/<id>.md.age`**: each note is encrypted for the vault key, an age X25519 key.
+- **`identity.age`**: the vault key, encrypted with the password (scrypt). A new device only needs this file and the password.
+- **File version**: the SHA-256 hash of its encrypted content, computed by the server. Nothing else to store.
+
+No history is kept: the server only holds the latest version of each file.
+
+**Durability.** The encrypted files are in a host folder mounted into the container: they outlive the server. They can be read without yuzu, using the `age` CLI:
+
+```
+age -d -o key.txt identity.age          # asks for the password
+age -d -i key.txt notes/<id>.md.age     # prints the decrypted note
+```
+
+`tools/decrypt.sh` does the same for the whole vault.
+
+The client caches the encrypted files and, for each one, the server version it is based on and a "pending" mark if it was changed locally. The note list and search work by decrypting the cache in memory: with fewer than 100 files, no index is needed. An export produces a folder of plaintext `.md` files.
+
+### Protocol
+
+Every client speaks the same HTTP API.
+
+```
+Client                                                   Server
+   │  GET /api/auth                                         │
+   │ ◄─────────── salt ──────────────────────────────────── │
+   │                                                        │
+   │  token = scrypt(password, salt)                        │
+   │                                                        │
+   │  GET /api/identity          [token]                    │
+   │ ◄─────────── identity.age ──────────────────────────── │  compares sha256(token)
+   │                                                        │  with auth.json
+   │  vault key = decrypt(identity.age, password)           │
+   │                                                        │
+   │  GET /api/files             [token]                    │
+   │ ◄─────────── ids and versions ──────────────────────── │
+   │  GET /api/files/<id>        [token]                    │
+   │ ◄─────────── encrypted note ────────────────────────── │
+   │                                                        │
+   │  decrypt, edit, encrypt                                │
+   │                                                        │
+   │  PUT /api/files/<id>        [token, If-Match: base]    │
+   │ ◄─────────── 200 new version, or 412 conflict ──────── │
+```
+
+- **Two secrets from one password.** The access token and the vault key are both derived from the password, with different salts. The token lets the server refuse strangers; it says nothing about the vault key.
+- **Versions.** A file's version is the SHA-256 hash of its encrypted content. Every write names the version it is based on; if the server has moved on, it answers `412` and the user chooses which version to keep. The server merges nothing. The rules are detailed in [Synchronization](#synchronization).
+- **Cache.** Each client keeps the encrypted files locally, with a "pending" mark on changes that have not reached the server yet. The cache never contains plaintext.
+
+### Synchronization
+
+**Server.** It applies changes in the order they arrive. Each write or deletion states the version it is based on. If that is no longer the current version, the server refuses and returns a conflict error; it will keep refusing until the client sends a change based on the current version. The server merges nothing.
+
+**Client, on opening.** It updates its cache:
+
+1. request the list of files and their versions;
+2. send the pending changes, with the conflict handling described below;
+3. download the files whose version has changed, and drop from the cache those that are gone from the server.
+
+If the server is unreachable, the Android and Windows clients keep the last known version. The webapp cannot open without the server.
+
+**Client, on editing.** Notes open in reading mode. Switching to editing mode allows the note to be changed. As soon as editing is finished:
+
+1. the note is saved to the cache and marked "pending";
+2. the client sends it to the server;
+3. if the server accepts, the mark is cleared;
+4. if the server is unreachable, sending is postponed until the application is next opened;
+5. if the server returns a conflict, the client asks the user what to do.
+
+**Conflict.** The client downloads the server version and offers three choices:
+
+- **keep my version**: it is sent again, based on the server's current version, and replaces it;
+- **keep the server version**: the local change is discarded;
+- **keep both**: my version becomes a new note, and the original note takes the server version. The user can then reconcile them by hand.
+
+Until the user has chosen, the note stays "pending" and the question is asked again on the next opening. Deletions follow the same rule: a note changed on one side and deleted on the other triggers the same question.
+
+Opening the application (● = local client action):
+
+```
+User                Client (encrypted cache)                   Server
+    │                          │                                  │
+    │ opens and unlocks        │                                  │
+    │─────────────────────────►│ GET /files                       │
+    │                          │─────────────────────────────────►│
+    │                          │                                  │
+    │                          ╞═ if server reachable ════════════╡
+    │                          │ list (id, version)               │
+    │                          │◄─────────────────────────────────│
+    │                          │ ● sends pending changes          │
+    │                          │   (see end of editing)           │
+    │                          │ GET files whose version          │
+    │                          │ has changed                      │
+    │                          │─────────────────────────────────►│
+    │                          │ encrypted files                  │
+    │                          │◄─────────────────────────────────│
+    │                          │ ● updates the cache              │
+    │                          │                                  │
+    │                          ╞═ if server unreachable ══════════╡
+    │                          │ ● keeps the last known           │
+    │                          │   version                        │
+    │                          │                                  │
+```
+
+End of editing:
+
+```
+User                Client (encrypted cache)                   Server
+    │                          │                                  │
+    │ edits, then finishes     │                                  │
+    │─────────────────────────►│ ● saves to the cache,            │
+    │                          │   marks as "pending"             │
+    │                          │ PUT /files/id                    │
+    │                          │ If-Match: base version           │
+    │                          │─────────────────────────────────►│
+    │                          │                                  │
+    │                          ╞═ if base version is current ═════╡
+    │                          │ 200 + new version                │
+    │                          │◄─────────────────────────────────│
+    │                          │ ● clears the mark                │
+    │                          │                                  │
+    │                          ╞═ if the note has changed ════════╡
+    │                          │ 412 conflict                     │
+    │                          │◄─────────────────────────────────│
+    │                          │ GET /files/id                    │
+    │                          │─────────────────────────────────►│
+    │                          │ server version                   │
+    │                          │◄─────────────────────────────────│
+    │ what to do?              │                                  │
+    │◄─────────────────────────│                                  │
+    │ my version, the          │                                  │
+    │ server's, or both        │                                  │
+    │─────────────────────────►│ PUT /files/id (*)                │
+    │                          │ If-Match: server version         │
+    │                          │─────────────────────────────────►│
+    │                          │ 200 + new version                │
+    │                          │◄─────────────────────────────────│
+    │                          │ ● clears the mark                │
+    │                          │                                  │
+    │                          ╞═ if server unreachable ══════════╡
+    │                          │ ● stays "pending" until          │
+    │                          │   the next opening               │
+    │                          │                                  │
+```
+
+(*) With "the server's", nothing is sent: the local change is discarded. With "both", my version is sent as a new note.
+
+### Server
+
+- **Operations.** With a token: list the files with their version, read a file, write a file conditionally (`If-Match`, or `If-None-Match: *` when creating), delete conditionally, read `identity.age`; without a token: read the salt and create the vault (only once).
+- **Storage.** The data are files in a host folder mounted into the container (bind volume), written atomically (temporary file, then rename) under a lock, which guarantees the order of arrival. Backing up the vault amounts to copying the folder.
+- **Access.** The user only has to remember the password: the client derives an access token from it (scrypt, with a salt specific to the server), and the server only keeps its hash in `auth.json`. This salt is distinct from the one in `identity.age`, so the token reveals nothing about the vault key. Without a valid token, the server only gives out the salt: nothing that allows passwords to be tested offline. It limits attempts to 10 per minute per address.
+
+## Deployment configurations
+
+There are two. The server and the clients' code are the same in both; only what sits between them changes.
+
+### a) Local network, for debugging
+
+Status: this is what `make up` does today.
+
+```
+ Client                         Server machine (Docker Compose)
+┌──────────────┐               ┌──────────────────────────────┐
+│ webapp,      │  plain HTTP   │ ┌─────────────┐              │
+│ Android or   │ ◄───────────► │ │ yuzu_server │              │
+│ Windows      │   port 8000   │ └─────────────┘              │
+└──────────────┘               └──────────────────────────────┘
+```
+
+- No certificate, no reverse proxy. The address is `http://<server-ip>:8000`.
+- The notes are still encrypted by the client. What is exposed to another machine on the same network: the access token, and the webapp code on its way to the browser, which could be altered to steal the password.
+- This is acceptable on a home network for debugging. It must never be exposed on the Internet.
+- Each client needs a setting to accept plain HTTP; see its section below.
+
+### b) Internet server, with Let's Encrypt
+
+Status: planned, not yet in `compose.yaml`.
+
+```
+ Client                         Server machine (Docker Compose)
+┌──────────────┐               ┌────────────────────────────────────────────────┐
+│ webapp,      │  HTTPS (TLS)  │ ┌─────────────────┐   HTTP     ┌─────────────┐ │
+│ Android or   │ ◄───────────► │ │ Caddy           │ ◄────────► │ yuzu_server │ │
+│ Windows      │   port 443    │ │ reverse proxy   │ port 8000  │             │ │
+└──────────────┘               │ │ holds the cert  │ (internal) └─────────────┘ │
+                               │ └────────┬────────┘                            │
+                               └──────────┼─────────────────────────────────────┘
+                                          │ ▲
+                           1. "a certificate │ 3. certificate,
+                              for my domain" │    valid 90 days
+                                          ▼ │
+                                 ┌──────────────────┐
+                                 │ Let's Encrypt    │
+                                 └──────────────────┘
+                           2. Let's Encrypt fetches a file from
+                              http://<domain>/ on port 80, to check
+                              that the server controls the domain
+```
+
+- **The server does not speak HTTPS.** A reverse proxy (Caddy) stands in front of it, holds the certificate, and forwards the requests. Only Caddy is reachable from outside; port 8000 is no longer published.
+- **The certificate.** It states "this domain name belongs to this key", signed by Let's Encrypt, an authority every browser and operating system already trusts. No client needs any setting.
+- **Getting it.** On first start, Caddy asks Let's Encrypt, which checks that the server controls the domain (steps 1 to 3 above). Caddy renews the certificate on its own before it expires.
+- **Prerequisites.** A domain name whose DNS record points to the server, and ports 80 and 443 reachable from the Internet.
+- **Real client address.** The server limits rejected tokens to 10 per minute per address. Behind the proxy, every request comes from Caddy: the server must read the real address from the header Caddy adds, otherwise one attacker would lock everyone out. This is not done yet.
+- **Before opening the ports.** Create the vault first: creation is open to the first visitor.
+
+In this configuration a note is protected twice on the network: by the HTTPS tunnel, and by its own encryption, which only the client can undo.
+
+## Security principles
+
+- Password → scrypt → decrypts `identity.age`, which contains the (random) vault key. Changing the password only re-encrypts this file.
+- Each note is encrypted for the vault key (X25519, then ChaCha20-Poly1305 with a per-file key).
+- The local cache only contains encrypted data. The vault key only lives in memory and disappears on locking, on closing or after inactivity.
+- Biometrics: on Android, the vault key is encrypted with a Keystore key unlocked by fingerprint; on Windows, with a secret protected by Windows Hello. The webapp has no biometrics. The password remains the fallback.
+- On Android and Windows, the code is in the application: the server cannot replace it.
+- Transport: HTTPS with a Let's Encrypt certificate on the Internet. Plain HTTP is only for debugging on the local network.
+
+### Who can read what
+
+- **Someone listening on the network**
+  - a) the access token and encrypted files; they can also alter the webapp code.
+  - b) nothing.
+- **The reverse proxy and the server**: the access token and encrypted files. Never the password, the vault key or the plaintext.
+- **Someone who steals `./data` or a client's cache**: encrypted files only. They still need the password.
+
+## What differs per client
+
+- **Where the code comes from**
+  - Webapp: downloaded from the server at each visit.
+  - Android, Windows: bundled in the installed application.
+- **Offline use**
+  - Webapp: no. It needs the server to load.
+  - Android, Windows: yes. The vault opens and notes can be edited without the server; changes stay pending until the next sync.
+- **Cache location**
+  - Webapp: the browser's private storage (OPFS).
+  - Android: the application's private folder.
+  - Windows: the application's data folder.
+- **Server address**
+  - Webapp: the address the page was loaded from.
+  - Android, Windows: typed once in the application's settings.
+- **Plain HTTP on the local network (configuration a)**
+  - Webapp: a browser setting declares the server's address as secure.
+  - Android, Windows: allowed in debug builds only.
+- **Biometric unlock**
+  - Webapp: none, password only.
+  - Android: fingerprint, through the Keystore.
+  - Windows: Windows Hello.
+
+## Webapp
+
+Status: exists as a prototype.
+
+The browser downloads the webapp from the server, then runs the shared core. Nothing is installed.
+
+### Why HTTPS matters more here
+
+- The **webapp code** is sent by the server at each visit. Whoever can alter it on the way can make it send the password elsewhere. HTTPS prevents this.
+- Browsers enforce it: the encryption functions and the private storage the webapp uses are only available on a "secure" page, meaning one served over HTTPS or from `localhost`. On plain HTTP from another machine, unlocking fails.
+
+### Configuration a): the browser setting
+
+On the server machine itself, `http://localhost:8000` works with no setting. From another machine, the browser must be told once to treat the server's address as secure:
+
+- Chrome, Edge (desktop and Android): `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add `http://<server-ip>:8000`, relaunch.
+- Firefox: in `about:config`, set `dom.securecontext.allowlist` to `<server-ip>`.
+
+This only unlocks the browser functions; it encrypts nothing on the network.
+
+### Configuration b): a request, end to end
+
+```
+Browser                              Caddy                         yuzu_server
+   │ 1. hello, I want <domain>         │                                │
+   │ ────────────────────────────────► │                                │
+   │ 2. here is my certificate         │                                │
+   │ ◄──────────────────────────────── │                                │
+   │                                   │                                │
+   │ 3. signed by an authority I trust? Let's Encrypt: yes              │
+   │                                   │                                │
+   │ 4. both sides agree on a session key                               │
+   │ ◄═══════ encrypted tunnel ══════► │                                │
+   │                                   │                                │
+   │ 5. GET /  (the webapp code)       │ 6. same request, plain HTTP    │
+   │ ════════════════════════════════► │ ─────────────────────────────► │
+   │ ◄════════════════════════════════ │ ◄───────────────────────────── │
+   │                                   │                                │
+   │ 7. GET /api/files/<id> [token]    │                                │
+   │ ════════════════════════════════► │ ─────────────────────────────► │
+   │ 8. encrypted note                 │                                │
+   │ ◄════════════════════════════════ │ ◄───────────────────────────── │
+   │                                   │                                │
+   │ 9. decrypt the note with the vault key                             │
+```
+
+### Specifics
+
+- **No offline mode, no service worker.** The cache (OPFS) is still useful: it keeps pending changes if the server becomes unreachable while the page is open, and avoids downloading unchanged notes again.
+- **Trust in the server.** A compromised server can serve a modified webapp that steals the password. HTTPS does not prevent this; the native clients do.
+
+## Android client
+
+Status: planned.
+
+The shared core is packaged with Capacitor into an APK. The code runs from the application, not from the server.
+
+```
+ Android device                                     Server machine
+┌─────────────────────────────────────┐
+│ Yuzu app (APK)                      │            a) ┌─────────────┐
+│  · shared core, bundled             │   HTTP(S)     │ yuzu_server │
+│                                     │ ◄────────►    └─────────────┘
+│ Private folder: cache of encrypted  │ /api only  b) ┌───────┐   ┌─────────────┐
+│  files, including identity.age      │               │ Caddy │ ◄►│ yuzu_server │
+│ Keystore: key unlocked by           │               └───────┘   └─────────────┘
+│  fingerprint                        │
+└─────────────────────────────────────┘
+```
+
+- **Code.** It is in the APK: the server cannot replace it. Updates come from a new APK.
+- **Offline.** `identity.age` and the notes are in the cache, so the vault opens without the server. Sync runs when the server is reachable again.
+- **Cache.** Stored in the application's private folder, which Android does not evict, unlike a browser's storage.
+- **Configuration a).** Android applications refuse plain HTTP by default. A debug build allows it; the release build only accepts HTTPS.
+- **Configuration b).** Nothing specific: Android trusts Let's Encrypt.
+- **Biometrics.** The vault key is stored encrypted with a Keystore key that the fingerprint unlocks. The password remains the fallback.
+- **Open point.** The app's pages do not come from the server, so the server must accept requests from another origin (CORS), or the app must send its requests through Capacitor's native HTTP layer.
+
+## Windows client
+
+Status: planned. The shell is not chosen yet (Tauri or Electron are the candidates).
+
+Same principle as Android: the shared core is bundled in an installed application.
+
+```
+ Windows PC                                         Server machine
+┌─────────────────────────────────────┐
+│ Yuzu app (installer)                │            a) ┌─────────────┐
+│  · shared core, bundled             │   HTTP(S)     │ yuzu_server │
+│                                     │ ◄────────►    └─────────────┘
+│ App data folder: cache of encrypted │ /api only  b) ┌───────┐   ┌─────────────┐
+│  files, including identity.age      │               │ Caddy │ ◄►│ yuzu_server │
+│ Windows Hello: biometric unlock     │               └───────┘   └─────────────┘
+└─────────────────────────────────────┘
+```
+
+- **Code, offline, cache.** As on Android: code in the application, vault usable without the server, cache in the application's data folder.
+- **Configurations a) and b).** As on Android: plain HTTP in debug builds only, nothing specific with Let's Encrypt.
+- **Biometrics.** Windows Hello protects a secret that decrypts the vault key. The exact mechanism depends on the shell chosen. The password remains the fallback.
+- **Open points.** The choice of shell, and the same question as on Android about requests from another origin.
+- **Linux.** Not planned as a native client: Linux uses the webapp, without offline mode. The Windows shell could be built for Linux later.
