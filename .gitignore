@@ -11,4 +11,5 @@ decrypted-notes/
 yuzu-debug-root.crt
 app/target/
 app/dist/
+app/toolchain/
 app/src-tauri/gen/

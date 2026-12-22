@@ -25,7 +25,7 @@ No existing solution ticks every box. Self-hosted Standard Notes comes closest, 
 
 ## Prototype
 
-A first prototype covers the server and the webapp: creating and unlocking the vault, Markdown notes (reading, editing, deleting), local cache, sync and conflict resolution. The editor has a toolbar (bold, italic, links, link to a note, code, lists, checkboxes, headings, table, date, image) and a side-by-side preview. Images are embedded in the note in base64, downscaled to 1600 px; a note cannot exceed 8 MB. A Windows application (Tauri) wraps the same code with a cache on disk for offline use: `make app-windows`, then `make up`, and the webapp's unlock screen links to it; it has been built, not yet tried on a PC. Not yet: Android client, biometrics, attachments other than images, drawing, search. HTTPS is not part of this repository: the server only speaks plain HTTP.
+A first prototype covers the server and the webapp: creating and unlocking the vault, Markdown notes (reading, editing, deleting), local cache, sync and conflict resolution. The editor has a toolbar (bold, italic, links, link to a note, code, lists, checkboxes, headings, table, date, image) and a side-by-side preview. Images are embedded in the note in base64, downscaled to 1600 px; a note cannot exceed 8 MB. A Windows application (Tauri) wraps the same code with a cache on disk for offline use: `make up` and `make debug` build it when the cross-compiler is installed, and the webapp's unlock screen links to it; it has been built, not yet tried on a PC. Not yet: Android client, biometrics, attachments other than images, drawing, search. HTTPS is not part of this repository: the server only speaks plain HTTP.
 
 ### Run
 
@@ -75,4 +75,4 @@ To try the conflict screen, open a note and press **Make a conflict**: it change
 
 - `server/`: file store (FastAPI), no database.
 - `web/`: webapp (Svelte, TypeScript). The sync code is in `web/src/lib/sync.ts`.
-- `app/`: Windows application (Tauri, Rust): `native/` writes the cache and sends the requests, `src-tauri/` is the window. `make app-windows-debug` builds it for a plain HTTP server; it needs `sudo apt install gcc-mingw-w64-x86-64` and `rustup target add x86_64-pc-windows-gnu`, once.
+- `app/`: Windows application (Tauri, Rust): `native/` writes the cache and sends the requests, `src-tauri/` is the window. `make up` and `make debug` build it; `make app-windows` (for an HTTPS server) and `make app-windows-debug` (plain HTTP) build one variant alone. It needs `rustup target add x86_64-pc-windows-gnu`, once, and the MinGW compiler: if `gcc-mingw-w64-x86-64` is not installed, the Makefile downloads its packages into `app/toolchain`, without root.

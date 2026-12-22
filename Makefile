@@ -7,7 +7,7 @@ COMPOSE ?= docker compose
 DEBUG_HOST = $$(. ./.env && echo "$${YUZU_HTTPS_HOST:-$$(hostname)}")
 DEBUG_COMPOSE = YUZU_HTTPS_HOST="$(DEBUG_HOST)" $(COMPOSE) -f compose.yaml -f compose.debug.yaml
 
-.PHONY: help build up debug rootca down logs status test app-windows app-windows-debug
+.PHONY: help build up debug rootca down logs status test apps mingw app-windows app-windows-debug
 
 help:  ## Show this help
 	@grep -E '^[a-z.-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-18s %s\n", $$1, $$2}'
@@ -27,12 +27,12 @@ app/dist:
 build: .env  ## Build the Docker image (webapp + server)
 	$(COMPOSE) build
 
-up: .env data app/dist  ## Build the image and (re)start the container
+up: .env data apps  ## Build the image and the applications, and (re)start the container
 	$(COMPOSE) up -d --build --remove-orphans
 	@$(COMPOSE) ps
 	@port=$$($(COMPOSE) port yuzu 8000) && echo "yuzu: http://$$(hostname):$${port##*:}"
 
-debug: .env data app/dist  ## Like up, plus HTTPS on the local network (self-signed, debug only)
+debug: .env data apps  ## Like up, plus HTTPS on the local network (self-signed, debug only)
 	$(DEBUG_COMPOSE) up -d --build
 	@$(DEBUG_COMPOSE) ps
 	@port=$$($(DEBUG_COMPOSE) port caddy 443) && echo "yuzu: https://$(DEBUG_HOST):$${port##*:}"
@@ -55,8 +55,29 @@ test:  ## Run the server, webapp and application tests (outside Docker)
 	cd web && { [ -d node_modules ] || npm ci; } && npm test && npm run check
 	cd app && cargo test -q -p yuzu_native
 
-# The Windows application is cross-compiled from Linux, once:
-#   sudo apt install gcc-mingw-w64-x86-64 && rustup target add x86_64-pc-windows-gnu
+# The Windows application is cross-compiled from Linux. It needs Rust with the Windows
+# target (rustup target add x86_64-pc-windows-gnu) and the MinGW compiler. When that one
+# is not installed (sudo apt install gcc-mingw-w64-x86-64), its Debian packages are
+# downloaded and unpacked in app/toolchain: no root needed.
+MINGW = app/toolchain/mingw
+MINGW_GCC = $(MINGW)/bin/x86_64-w64-mingw32-gcc
+MINGW_PACKAGES = gcc-mingw-w64-x86-64-win32 gcc-mingw-w64-x86-64-win32-runtime gcc-mingw-w64-base \
+	mingw-w64-x86-64-dev mingw-w64-common binutils-mingw-w64-x86-64
+export PATH := $(CURDIR)/$(MINGW)/bin:$(PATH)
+
+$(MINGW_GCC):
+	@echo "MinGW is not installed: unpacking its packages in $(MINGW)"
+	@mkdir -p $(MINGW)/debs $(MINGW)/bin
+	cd $(MINGW)/debs && apt-get download -q $(MINGW_PACKAGES)
+	@for deb in $(MINGW)/debs/*.deb; do dpkg -x $$deb $(MINGW)/root; done
+	@# the packaged tools are named ...-gcc-win32: link them under the names cargo looks for
+	@cd $(MINGW)/bin && for tool in ../root/usr/bin/x86_64-w64-mingw32-*; do \
+		name=$$(basename $$tool); ln -sf $$tool $${name%-win32}; \
+	done
+
+mingw:
+	@command -v x86_64-w64-mingw32-gcc >/dev/null || $(MAKE) --no-print-directory $(MINGW_GCC)
+
 WIN_TARGET = x86_64-pc-windows-gnu
 WIN_RELEASE = app/target/$(WIN_TARGET)/release
 app-windows: WEB_MODE = production
@@ -64,10 +85,19 @@ app-windows: FEATURES = custom-protocol
 app-windows-debug: WEB_MODE = debug
 app-windows-debug: FEATURES = custom-protocol,allow-http
 
+# Part of up and debug. Both variants: the webapp links to one or the other, depending on
+# whether it is opened in HTTPS or in plain HTTP. Without the tools to build them, the
+# server starts all the same and the webapp shows no link.
+apps: app/dist
+	@if command -v cargo >/dev/null && { command -v x86_64-w64-mingw32-gcc >/dev/null || command -v apt-get >/dev/null; }; then \
+		$(MAKE) --no-print-directory app-windows app-windows-debug; \
+	else \
+		echo "Windows application not built: it needs Rust and MinGW (see the Makefile). The webapp will not link to it."; \
+	fi
+
 app-windows:  ## Build the Windows application, for an HTTPS server; the webapp then links to it
 app-windows-debug:  ## Same, for the webapp served in plain HTTP
-app-windows app-windows-debug:
-	@command -v x86_64-w64-mingw32-gcc >/dev/null || { echo "missing compiler: sudo apt install gcc-mingw-w64-x86-64"; exit 1; }
+app-windows app-windows-debug: mingw
 	cd web && { [ -d node_modules ] || npm ci; } && npm run build:app -- --mode $(WEB_MODE)
 	cd app && cargo build -p yuzu --release --target $(WIN_TARGET) --features $(FEATURES)
 	@mkdir -p app/dist/$(@:app-%=yuzu-%)
