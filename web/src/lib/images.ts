@@ -1,9 +1,9 @@
-// Prépare une image à embarquer dans une note : réduction, réencodage, base64.
-// Dépend du navigateur (canvas), donc pas de test unitaire ici.
+// Prepares an image for embedding in a note: downscaling, re-encoding, base64.
+// Depends on the browser (canvas), so no unit tests here.
 
 const MAX_SIDE = 1600
 const QUALITY = 0.85
-/** Les seuls formats que le rendu accepte en `data:`. */
+/** The only formats the renderer accepts as `data:`. */
 const EMBEDDABLE = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 
 function toDataUrl(blob: Blob): Promise<string> {
@@ -19,15 +19,15 @@ function encode(canvas: HTMLCanvasElement, type: string): Promise<Blob | null> {
   return new Promise((resolve) => canvas.toBlob(resolve, type, QUALITY))
 }
 
-/** Réduit l'image à 1600 px de côté au plus et renvoie son URL `data:`. */
+/** Downscales the image to at most 1600 px per side and returns its `data:` URL. */
 export async function imageToDataUrl(file: Blob): Promise<string> {
-  if (file.type === 'image/gif') return toDataUrl(file) // on garde l'animation
+  if (file.type === 'image/gif') return toDataUrl(file) // keep the animation
 
   let bitmap: ImageBitmap
   try {
     bitmap = await createImageBitmap(file)
   } catch {
-    throw new Error('Ce fichier n\'est pas une image lisible.')
+    throw new Error('This file is not a readable image.')
   }
   const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
   const canvas = document.createElement('canvas')
@@ -36,12 +36,12 @@ export async function imageToDataUrl(file: Blob): Promise<string> {
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
   bitmap.close()
 
-  // WebP si le navigateur sait l'écrire ; sinon il renvoie du PNG, trop lourd pour une photo
+  // WebP if the browser can write it; otherwise it returns PNG, too heavy for a photo
   let encoded = await encode(canvas, 'image/webp')
   if (encoded?.type !== 'image/webp' && file.type === 'image/jpeg') encoded = await encode(canvas, 'image/jpeg')
-  if (!encoded || !EMBEDDABLE.includes(encoded.type)) throw new Error('Le navigateur n\'a pas pu convertir cette image.')
+  if (!encoded || !EMBEDDABLE.includes(encoded.type)) throw new Error('The browser could not convert this image.')
 
-  // l'original, s'il n'a pas été réduit et qu'il est plus léger (petites captures PNG, JPEG déjà compressés)
+  // the original, if it was not downscaled and is lighter (small PNG screenshots, already compressed JPEGs)
   const keepOriginal = scale === 1 && EMBEDDABLE.includes(file.type) && file.size <= encoded.size
   return toDataUrl(keepOriginal ? file : encoded)
 }

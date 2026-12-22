@@ -4,7 +4,7 @@
 
   interface Props {
     title: string
-    /** null = supprimée de ce côté. */
+    /** null = deleted on this side. */
     mine: string | null
     theirs: string | null
     onchoice: (choice: Resolution | null) => void
@@ -14,27 +14,27 @@
 
 <div class="backdrop">
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="conflict-title">
-    <h2 id="conflict-title">Conflit sur « {title} »</h2>
-    <p>Cette note a changé sur le serveur depuis ta dernière synchronisation. Que faire ?</p>
+    <h2 id="conflict-title">Conflict on “{title}”</h2>
+    <p>This note has changed on the server since your last sync. What should be done?</p>
     <div class="versions">
       <section>
-        <h3>Ma version</h3>
-        {#if mine === null}<p class="muted">Supprimée sur cet appareil.</p>{:else}<pre>{maskDataUrls(mine)}</pre>{/if}
+        <h3>My version</h3>
+        {#if mine === null}<p class="muted">Deleted on this device.</p>{:else}<pre>{maskDataUrls(mine)}</pre>{/if}
       </section>
       <section>
-        <h3>Version du serveur</h3>
-        {#if theirs === null}<p class="muted">Supprimée sur le serveur.</p>{:else}<pre>{maskDataUrls(theirs)}</pre>{/if}
+        <h3>Server version</h3>
+        {#if theirs === null}<p class="muted">Deleted on the server.</p>{:else}<pre>{maskDataUrls(theirs)}</pre>{/if}
       </section>
     </div>
     <div class="actions">
-      <button onclick={() => onchoice('mine')}>Garder ma version</button>
-      <button onclick={() => onchoice('theirs')}>Garder celle du serveur</button>
+      <button onclick={() => onchoice('mine')}>Keep my version</button>
+      <button onclick={() => onchoice('theirs')}>Keep the server version</button>
       {#if mine !== null && theirs !== null}
-        <button class="primary" onclick={() => onchoice('both')}>Garder les deux</button>
+        <button class="primary" onclick={() => onchoice('both')}>Keep both</button>
       {/if}
-      <button onclick={() => onchoice(null)}>Plus tard</button>
+      <button onclick={() => onchoice(null)}>Later</button>
     </div>
-    <p class="muted">Sans historique, la version non gardée est définitivement perdue.</p>
+    <p class="muted">There is no history: the version you do not keep is lost for good.</p>
   </div>
 </div>
 

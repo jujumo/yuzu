@@ -1,5 +1,5 @@
-// Cache local : les fichiers chiffrés tels que sur le serveur, plus pour chacun
-// la version du serveur sur laquelle il est basé et une marque « en attente ».
+// Local cache: the encrypted files as they are on the server, plus, for each one,
+// the server version it is based on and a "pending" flag.
 
 export interface FileBackend {
   read(name: string): Promise<Uint8Array | null>
@@ -22,7 +22,7 @@ export class MemoryBackend implements FileBackend {
 
 const notFound = (error: unknown) => (error as DOMException)?.name === 'NotFoundError'
 
-/** Origin Private File System du navigateur. */
+/** The browser's Origin Private File System. */
 export class OpfsBackend implements FileBackend {
   private constructor(private dir: FileSystemDirectoryHandle) {}
 
@@ -58,11 +58,11 @@ export class OpfsBackend implements FileBackend {
 }
 
 export interface Meta {
-  /** Version du serveur sur laquelle la copie locale est basée ; null si la note n'y a jamais été envoyée. */
+  /** Server version the local copy is based on; null if the note was never sent there. */
   base: string | null
-  /** Modifiée localement, pas encore acceptée par le serveur. */
+  /** Changed locally, not yet accepted by the server. */
   pending: boolean
-  /** La modification en attente est une suppression. */
+  /** The pending change is a deletion. */
   deleted: boolean
 }
 

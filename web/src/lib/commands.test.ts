@@ -2,7 +2,7 @@ import { EditorSelection, EditorState } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
 import * as commands from './commands'
 
-/** Applique une commande à un texte où `[` et `]` délimitent la sélection (`|` = curseur). */
+/** Applies a command to a text where `<` and `>` delimit the selection (`|` = cursor). */
 function run(command: commands.Command, marked: string): string {
   const cursor = marked.indexOf('|')
   const from = cursor >= 0 ? cursor : marked.indexOf('<')
@@ -15,95 +15,95 @@ function run(command: commands.Command, marked: string): string {
   return a === b ? `${text.slice(0, a)}|${text.slice(a)}` : `${text.slice(0, a)}<${text.slice(a, b)}>${text.slice(b)}`
 }
 
-describe('gras, italique, code', () => {
-  it('entoure la sélection', () => {
-    expect(run(commands.bold, 'un <mot> ici')).toBe('un **<mot>** ici')
-    expect(run(commands.italic, 'un <mot> ici')).toBe('un *<mot>* ici')
-    expect(run(commands.code, 'un <mot> ici')).toBe('un `<mot>` ici')
+describe('bold, italic, code', () => {
+  it('wraps the selection', () => {
+    expect(run(commands.bold, 'one <word> here')).toBe('one **<word>** here')
+    expect(run(commands.italic, 'one <word> here')).toBe('one *<word>* here')
+    expect(run(commands.code, 'one <word> here')).toBe('one `<word>` here')
   })
-  it('insère un texte à remplacer quand rien n\'est sélectionné', () => {
-    expect(run(commands.bold, 'a |')).toBe('a **<gras>**')
+  it('inserts a placeholder when nothing is selected', () => {
+    expect(run(commands.bold, 'a |')).toBe('a **<bold>**')
   })
-  it('retire les marqueurs autour de la sélection', () => {
-    expect(run(commands.bold, 'un **<mot>** ici')).toBe('un <mot> ici')
-    expect(run(commands.italic, 'un *<mot>* ici')).toBe('un <mot> ici')
+  it('removes the markers around the selection', () => {
+    expect(run(commands.bold, 'one **<word>** here')).toBe('one <word> here')
+    expect(run(commands.italic, 'one *<word>* here')).toBe('one <word> here')
   })
-  it('retire les marqueurs compris dans la sélection', () => {
-    expect(run(commands.bold, 'un <**mot**> ici')).toBe('un <mot> ici')
+  it('removes the markers inside the selection', () => {
+    expect(run(commands.bold, 'one <**word**> here')).toBe('one <word> here')
   })
-  it('distingue le gras de l\'italique', () => {
-    expect(run(commands.italic, '**<mot>**')).toBe('***<mot>***')
-    expect(run(commands.italic, '***<mot>***')).toBe('**<mot>**')
-    expect(run(commands.bold, '***<mot>***')).toBe('*<mot>*')
+  it('tells bold from italic', () => {
+    expect(run(commands.italic, '**<word>**')).toBe('***<word>***')
+    expect(run(commands.italic, '***<word>***')).toBe('**<word>**')
+    expect(run(commands.bold, '***<word>***')).toBe('*<word>*')
   })
-  it('fait un bloc de code sur plusieurs lignes', () => {
+  it('makes a code block over several lines', () => {
     expect(run(commands.code, 'a\n<b\nc>\nd')).toBe('a\n```\n<b\nc>\n```\nd')
   })
 })
 
-describe('liens', () => {
-  it('garde la sélection comme texte et attend l\'adresse', () => {
-    expect(run(commands.link, 'voir <ici>')).toBe('voir [ici](<https://>)')
+describe('links', () => {
+  it('keeps the selection as text and waits for the address', () => {
+    expect(run(commands.link, 'see <here>')).toBe('see [here](<https://>)')
   })
-  it('garde une adresse sélectionnée et attend le texte', () => {
-    expect(run(commands.link, '<https://example.org>')).toBe('[<texte>](https://example.org)')
+  it('keeps a selected address and waits for the text', () => {
+    expect(run(commands.link, '<https://example.org>')).toBe('[<text>](https://example.org)')
   })
-  it('insère un lien vers une note, en échappant le titre', () => {
-    expect(run(commands.noteLink('Courses [bio]', 'abc'), 'a |')).toBe('a [Courses \\[bio\\]](:/abc)|')
+  it('inserts a link to a note, escaping the title', () => {
+    expect(run(commands.noteLink('Groceries [organic]', 'abc'), 'a |')).toBe('a [Groceries \\[organic\\]](:/abc)|')
   })
 })
 
-describe('listes', () => {
-  it('préfixe chaque ligne non vide', () => {
-    expect(run(commands.bulletList, '<un\n\ndeux>')).toBe('<- un\n\n- deux>')
-    expect(run(commands.numberedList, '<un\ndeux>')).toBe('<1. un\n2. deux>')
-    expect(run(commands.checkList, 'u|n')).toBe('- [ ] u|n')
+describe('lists', () => {
+  it('prefixes every non-empty line', () => {
+    expect(run(commands.bulletList, '<one\n\ntwo>')).toBe('<- one\n\n- two>')
+    expect(run(commands.numberedList, '<one\ntwo>')).toBe('<1. one\n2. two>')
+    expect(run(commands.checkList, 'o|ne')).toBe('- [ ] o|ne')
   })
-  it('retire le préfixe si toutes les lignes l\'ont déjà', () => {
-    expect(run(commands.bulletList, '<- un\n- deux>')).toBe('<un\ndeux>')
-    expect(run(commands.checkList, '- [x] u|n')).toBe('u|n')
+  it('removes the prefix if every line already has it', () => {
+    expect(run(commands.bulletList, '<- one\n- two>')).toBe('<one\ntwo>')
+    expect(run(commands.checkList, '- [x] o|ne')).toBe('o|ne')
   })
-  it('convertit un type de liste en un autre, en gardant le retrait', () => {
-    expect(run(commands.numberedList, '<  - un\n  - deux>')).toBe('<  1. un\n  2. deux>')
-    expect(run(commands.bulletList, '- [ ] u|n')).toBe('- u|n')
+  it('converts one kind of list to another, keeping the indentation', () => {
+    expect(run(commands.numberedList, '<  - one\n  - two>')).toBe('<  1. one\n  2. two>')
+    expect(run(commands.bulletList, '- [ ] o|ne')).toBe('- o|ne')
   })
-  it('commence une liste sur une ligne vide', () => {
+  it('starts a list on an empty line', () => {
     expect(run(commands.bulletList, 'a\n|')).toBe('a\n- |')
   })
 })
 
-describe('titres', () => {
-  it('fait tourner le niveau', () => {
-    expect(run(commands.heading, 'ti|tre')).toBe('# ti|tre')
-    expect(run(commands.heading, '# ti|tre')).toBe('## ti|tre')
-    expect(run(commands.heading, '### ti|tre')).toBe('ti|tre')
+describe('headings', () => {
+  it('cycles through the levels', () => {
+    expect(run(commands.heading, 'ti|tle')).toBe('# ti|tle')
+    expect(run(commands.heading, '# ti|tle')).toBe('## ti|tle')
+    expect(run(commands.heading, '### ti|tle')).toBe('ti|tle')
   })
 })
 
-describe('blocs', () => {
-  it('isole la ligne horizontale par des lignes vides', () => {
-    expect(run(commands.horizontalRule, 'avant|\naprès')).toBe('avant\n\n---\n|\naprès')
+describe('blocks', () => {
+  it('sets the horizontal rule apart with empty lines', () => {
+    expect(run(commands.horizontalRule, 'before|\nafter')).toBe('before\n\n---\n|\nafter')
     expect(run(commands.horizontalRule, '|')).toBe('---\n|')
   })
-  it('insère un tableau et sélectionne la première cellule', () => {
-    expect(run(commands.table, 'a\n\n|')).toBe('a\n\n| <Colonne 1> | Colonne 2 |\n| --- | --- |\n|  |  |\n')
+  it('inserts a table and selects the first cell', () => {
+    expect(run(commands.table, 'a\n\n|')).toBe('a\n\n| <Column 1> | Column 2 |\n| --- | --- |\n|  |  |\n')
   })
-  it('insère la date et l\'heure', () => {
-    expect(run(commands.dateTime(new Date(2026, 11, 22, 8, 5)), 'le |')).toBe('le 22/12/2026 08:05|')
+  it('inserts the date and time', () => {
+    expect(run(commands.dateTime(new Date(2026, 11, 22, 8, 5)), 'on |')).toBe('on 22/12/2026 08:05|')
   })
 })
 
 describe('images', () => {
   const png = 'data:image/png;base64,AAAA'
-  it('met la référence au curseur et la définition en fin de note', () => {
+  it('puts the reference at the cursor and the definition at the end of the note', () => {
     expect(run(commands.image('photo.png', png), 'a |b\n')).toBe('a ![photo][img-1]|b\n\n[img-1]: data:image/png;base64,AAAA\n')
   })
-  it('numérote à la suite et regroupe les définitions', () => {
+  it('numbers in sequence and groups the definitions', () => {
     expect(run(commands.image('x.jpg', png), '|![a][img-1]\n\n[img-1]: data:image/png;base64,BB\n')).toBe(
       '![x][img-2]|![a][img-1]\n\n[img-1]: data:image/png;base64,BB\n[img-2]: data:image/png;base64,AAAA\n',
     )
   })
-  it('fonctionne dans une note vide', () => {
+  it('works in an empty note', () => {
     expect(run(commands.image('x.jpg', png), '|')).toBe('![x][img-1]|\n\n[img-1]: data:image/png;base64,AAAA\n')
   })
 })

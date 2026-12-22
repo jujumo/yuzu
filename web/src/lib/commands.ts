@@ -1,5 +1,5 @@
-// Outils de la barre d'édition. Chaque commande lit l'état de l'éditeur et renvoie
-// la transaction à appliquer : pas de DOM, donc testable sans navigateur.
+// Editing toolbar tools. Each command reads the editor state and returns the
+// transaction to apply: no DOM, so they can be tested without a browser.
 
 import { EditorSelection, type ChangeSet, type EditorState, type Line, type TransactionSpec } from '@codemirror/state'
 import { altText, nextImageLabel } from './embed'
@@ -10,12 +10,12 @@ type Inline = 'bold' | 'italic' | 'code'
 type ListKind = 'bullet' | 'number' | 'check'
 
 const INLINE: Record<Inline, { marker: string; placeholder: string; wrapped: (run: number) => boolean }> = {
-  bold: { marker: '**', placeholder: 'gras', wrapped: (run) => run >= 2 },
-  italic: { marker: '*', placeholder: 'italique', wrapped: (run) => run % 2 === 1 },
+  bold: { marker: '**', placeholder: 'bold', wrapped: (run) => run >= 2 },
+  italic: { marker: '*', placeholder: 'italic', wrapped: (run) => run % 2 === 1 },
   code: { marker: '`', placeholder: 'code', wrapped: (run) => run >= 1 },
 }
 
-/** Nombre de `char` consécutifs (3 au plus) en partant de `pos` dans la direction `step`. */
+/** Number of consecutive `char` (3 at most) starting from `pos` in direction `step`. */
 function run(text: string, pos: number, step: 1 | -1, char: string): number {
   let count = 0
   for (let i = step === 1 ? pos : pos - 1; count < 3 && text[i] === char; i += step) count++
@@ -36,14 +36,14 @@ function toggleInline(kind: Inline): Command {
           range: EditorSelection.range(from + size, from + size + placeholder.length),
         }
       }
-      // marqueurs juste autour de la sélection : les retirer
+      // markers right around the selection: remove them
       if (wrapped(Math.min(run(doc, from, -1, char), run(doc, to, 1, char)))) {
         return {
           changes: [{ from: from - size, to: from }, { from: to, to: to + size }],
           range: EditorSelection.range(from - size, to - size),
         }
       }
-      // marqueurs dans la sélection : les retirer aussi
+      // markers inside the selection: remove them too
       if (to - from > 2 * size && wrapped(Math.min(run(doc, from, 1, char), run(doc, to, -1, char)))) {
         return {
           changes: [{ from, to: from + size }, { from: to - size, to }],
@@ -62,7 +62,7 @@ export const bold = toggleInline('bold')
 export const italic = toggleInline('italic')
 const inlineCode = toggleInline('code')
 
-/** Code en ligne, ou bloc de code si la sélection couvre plusieurs lignes. */
+/** Inline code, or a code block if the selection spans several lines. */
 export const code: Command = (state) => {
   const { from, to } = state.selection.main
   const first = state.doc.lineAt(from)
@@ -78,19 +78,19 @@ export const link: Command = (state) =>
   state.changeByRange((range) => {
     const text = state.sliceDoc(range.from, range.to)
     const isUrl = /^(https?:\/\/|mailto:)\S+$/.test(text)
-    const label = isUrl || !text ? 'texte' : text
+    const label = isUrl || !text ? 'text' : text
     const url = isUrl ? text : 'https://'
     const start = range.from + 1
     return {
       changes: { from: range.from, to: range.to, insert: `[${label}](${url})` },
-      // on sélectionne ce qui reste à saisir : le texte si on avait l'adresse, sinon l'adresse
+      // select what is left to type: the text if we had the address, otherwise the address
       range: isUrl || !text
         ? EditorSelection.range(start, start + label.length)
         : EditorSelection.range(start + label.length + 2, start + label.length + 2 + url.length),
     }
   })
 
-/** Lignes touchées par la sélection principale. */
+/** Lines touched by the main selection. */
 function selectedLines(state: EditorState): Line[] {
   const { from, to } = state.selection.main
   const lines: Line[] = []
@@ -98,7 +98,7 @@ function selectedLines(state: EditorState): Line[] {
   return lines
 }
 
-/** Garde la sélection autour du texte d'origine quand on change des débuts de ligne. */
+/** Keeps the selection around the original text when line starts change. */
 function mapSelection(set: ChangeSet, anchor: number, head: number) {
   if (anchor === head) return EditorSelection.cursor(set.mapPos(head, 1))
   return EditorSelection.range(set.mapPos(anchor, anchor < head ? -1 : 1), set.mapPos(head, anchor < head ? 1 : -1))
@@ -114,7 +114,7 @@ const IS_KIND: Record<ListKind, RegExp> = {
 function toggleList(kind: ListKind): Command {
   return (state) => {
     const all = selectedLines(state)
-    // sur plusieurs lignes, les lignes vides sont laissées telles quelles
+    // over several lines, empty lines are left as they are
     const lines = all.length > 1 ? all.filter((line) => line.text.trim()) : all
     const remove = lines.every((line) => IS_KIND[kind].test(line.text))
     let index = 0
@@ -134,7 +134,7 @@ export const bulletList = toggleList('bullet')
 export const numberedList = toggleList('number')
 export const checkList = toggleList('check')
 
-/** Fait tourner le niveau de titre de la ligne : aucun, #, ##, ###, aucun. */
+/** Cycles through the line's heading levels: none, #, ##, ###, none. */
 export const heading: Command = (state) => {
   const changes = selectedLines(state)
     .filter((line, _, lines) => lines.length === 1 || line.text.trim())
@@ -149,7 +149,7 @@ export const heading: Command = (state) => {
   return { changes: set, selection: mapSelection(set, anchor, head) }
 }
 
-/** Insère un bloc à la place de la sélection, séparé du reste par des lignes vides. */
+/** Replaces the selection with a block, set apart from the rest by empty lines. */
 function insertBlock(state: EditorState, block: string, select?: [number, number]): TransactionSpec {
   const { from, to } = state.selection.main
   const before = state.sliceDoc(Math.max(0, from - 2), from)
@@ -169,7 +169,7 @@ function insertBlock(state: EditorState, block: string, select?: [number, number
 export const horizontalRule: Command = (state) => insertBlock(state, '---')
 
 export const table: Command = (state) =>
-  insertBlock(state, '| Colonne 1 | Colonne 2 |\n| --- | --- |\n|  |  |', [2, 11])
+  insertBlock(state, '| Column 1 | Column 2 |\n| --- | --- |\n|  |  |', [2, 10])
 
 export function formatDateTime(date: Date): string {
   const two = (n: number) => String(n).padStart(2, '0')
@@ -188,15 +188,15 @@ export const dateTime = (date = new Date()): Command => (state) => insertText(st
 export const noteLink = (title: string, id: string): Command => (state) =>
   insertText(state, `[${title.replace(/[\[\]\\]/g, '\\$&')}](${NOTE_LINK}${id})`)
 
-/** Insère l'image à `at` (par défaut, à la place de la sélection) et sa définition en fin de note. */
+/** Inserts the image at `at` (by default, replacing the selection) and its definition at the end of the note. */
 export const image = (name: string, dataUrl: string, at?: number): Command => (state) => {
   const from = at ?? state.selection.main.from
   const to = at ?? state.selection.main.to
   const label = nextImageLabel(state.doc.toString())
   const reference = `![${altText(name)}][${label}]`
   const end = state.doc.length
-  // les définitions se suivent en fin de note, séparées du texte par une ligne vide
-  const target = state.doc.lineAt(to).number // la ligne qui reçoit la référence ne sera plus vide
+  // definitions follow one another at the end of the note, separated from the text by an empty line
+  const target = state.doc.lineAt(to).number // the line receiving the reference will no longer be empty
   let last = state.doc.lines
   while (last > target && !state.doc.line(last).text.trim()) last--
   const wanted = last > target && /^\[img-\d+\]:/.test(state.doc.line(last).text) ? 1 : 2

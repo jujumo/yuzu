@@ -1,6 +1,6 @@
 <script lang="ts">
   interface Props {
-    /** Renvoie 'create' si le serveur n'a pas encore de coffre : il faut alors confirmer le mot de passe. */
+    /** Returns 'create' if the server has no vault yet: the password must then be confirmed. */
     onunlock: (password: string, create: boolean) => Promise<'ok' | 'create'>
   }
   let { onunlock }: Props = $props()
@@ -15,7 +15,7 @@
     event.preventDefault()
     error = ''
     if (creating && password !== confirmation) {
-      error = 'Les deux mots de passe sont différents.'
+      error = 'The two passwords do not match.'
       return
     }
     busy = true
@@ -32,21 +32,21 @@
 <form onsubmit={submit}>
   <h1>yuzu</h1>
   <label>
-    Mot de passe
+    Password
     <!-- svelte-ignore a11y_autofocus -->
     <input type="password" bind:value={password} required autofocus autocomplete="current-password" />
   </label>
   {#if creating}
-    <p>Ce serveur n'a pas encore de coffre. Confirme le mot de passe pour le créer.</p>
-    <p class="muted">Ce mot de passe ne peut pas être récupéré : sans lui, les notes sont perdues.</p>
+    <p>This server has no vault yet. Confirm the password to create it.</p>
+    <p class="muted">This password cannot be recovered: without it, the notes are lost.</p>
     <label>
-      Confirmation
+      Confirm password
       <input type="password" bind:value={confirmation} required autocomplete="new-password" />
     </label>
   {/if}
   {#if error}<p class="error">{error}</p>{/if}
   <button class="primary" disabled={busy}>
-    {busy ? 'Déverrouillage…' : creating ? 'Créer le coffre' : 'Déverrouiller'}
+    {busy ? 'Unlocking…' : creating ? 'Create the vault' : 'Unlock'}
   </button>
 </form>
 

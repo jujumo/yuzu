@@ -2,10 +2,10 @@ services:
   yuzu:
     build: .
     restart: unless-stopped
-    # Le conteneur écrit dans ./data avec ton utilisateur : les fichiers t'appartiennent.
+    # The container writes to ./data as your user: the files belong to you.
     user: "${YUZU_UID:-1000}:${YUZU_GID:-1000}"
     ports:
       - "${YUZU_PORT:-8000}:8000"
     volumes:
-      # Les fichiers chiffrés vivent sur l'hôte et survivent au conteneur et à l'image.
+      # The encrypted files live on the host and outlive the container and the image.
       - ./data:/data

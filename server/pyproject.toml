@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "yuzu_server"
 version = "0.1.0"
-description = "Dépôt de fichiers chiffrés pour le coffre-fort de notes yuzu"
+description = "Encrypted file store for the yuzu notes vault"
 requires-python = ">=3.11"
 dependencies = ["fastapi", "uvicorn", "jsonargparse[signatures]", "rich"]
 

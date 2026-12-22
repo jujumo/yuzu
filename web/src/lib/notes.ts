@@ -1,14 +1,14 @@
-// Une note est un fichier Markdown avec un en-tête YAML optionnel portant son titre.
+// A note is a Markdown file with an optional YAML header holding its title.
 
 const FRONT_MATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/
-const UNTITLED = 'Sans titre'
+const UNTITLED = 'Untitled'
 
 export function newId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-export function newNoteText(title = 'Nouvelle note'): string {
+export function newNoteText(title = 'New note'): string {
   return `---\ntitle: ${title}\n---\n\n`
 }
 
@@ -31,7 +31,7 @@ export function titleOf(text: string): string {
   return bodyOf(text).split('\n').find((l) => l.trim())?.trim().slice(0, 60) || UNTITLED
 }
 
-/** Ajoute un suffixe au titre, en créant l'en-tête si besoin. */
+/** Adds a suffix to the title, creating the header if needed. */
 export function withTitleSuffix(text: string, suffix: string): string {
   const title = `${titleOf(text)} ${suffix}`
   if (frontMatterTitle(text) !== null) {

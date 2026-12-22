@@ -1,4 +1,4 @@
-// Dans l'éditeur, replie le base64 des images embarquées en une pastille « image, 240 ko ».
+// In the editor, folds the base64 of embedded images into an "image, 240 KB" chip.
 
 import { StateField, type EditorState, type Range } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
@@ -31,6 +31,6 @@ function chips(state: EditorState): DecorationSet {
 export const imageChips = StateField.define<DecorationSet>({
   create: chips,
   update: (value, transaction) => (transaction.docChanged ? chips(transaction.state) : value),
-  // atomique : le curseur saute la pastille au lieu d'entrer dans le base64
+  // atomic: the cursor skips the chip instead of entering the base64
   provide: (field) => [EditorView.decorations.from(field), EditorView.atomicRanges.of((view) => view.state.field(field))],
 })

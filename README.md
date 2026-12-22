@@ -1,60 +1,60 @@
 # yuzu
 
-Étude pour un petit coffre-fort de notes chiffrées, auto-hébergé et utilisable hors ligne.
+Study for a small encrypted notes vault, self-hosted and usable offline.
 
-## Besoins
+## Requirements
 
-- Mono-utilisateur, sur Windows, Android et Linux.
-- Serveur en Docker sur NAS Synology ou Debian.
-- Notes Markdown avec images et tableaux, éditables hors ligne puis synchronisées.
-- Chiffrement de bout en bout, cache local chiffré.
-- Mot de passe ou biométrie à chaque ouverture.
-- Webapp, plus un client Android pour garantir le hors ligne.
-- Pas de base de données : des fichiers Markdown (moins de 100) chiffrés un par un.
-- Synchro simple, sans historique : le serveur refuse une modification en conflit et l'utilisateur tranche.
+- Single user, on Windows, Android and Linux.
+- Server in Docker on a Synology NAS or Debian.
+- Markdown notes with images and tables, editable offline and then synced.
+- End-to-end encryption, encrypted local cache.
+- Password or biometrics on every opening.
+- Webapp, plus an Android client to guarantee offline use.
+- No database: Markdown files (fewer than 100), encrypted one by one.
+- Simple sync, without history: the server refuses a conflicting change and the user decides.
 
 ## Documents
 
-- [Comparatif de Joplin et de ses alternatives](docs/comparatif.md)
-- [Estimation d'un développement maison](docs/estimation.md)
+- [Comparison of Joplin and its alternatives](docs/comparison.md)
+- [Estimate for a custom build](docs/estimation.md)
 
-## Recommandation
+## Recommendation
 
-Aucune solution existante ne coche toutes les cases. Standard Notes auto-hébergé est la plus proche, au prix d'un abonnement pour le Markdown avec images. Un développement maison (PWA + client Android + dépôt de fichiers chiffrés, sans base de données, conflits de synchro résolus par l'utilisateur) représente 29 à 48 jours pour un MVP, 38 à 64 jours avec la biométrie et l'import Joplin.
+No existing solution ticks every box. Self-hosted Standard Notes comes closest, at the cost of a subscription for Markdown with images. A custom build (PWA + Android client + encrypted file store, no database, sync conflicts resolved by the user) represents 29 to 48 days for an MVP, 38 to 64 days with biometrics and Joplin import.
 
-## Proto
+## Prototype
 
-Un premier proto couvre le serveur et la webapp : création et déverrouillage du coffre, notes Markdown (lecture, édition, suppression), cache local, synchro et résolution des conflits. L'éditeur a une barre d'outils (gras, italique, liens, lien vers une note, code, listes, cases à cocher, titres, tableau, date, image) et un aperçu côte à côte. Les images sont embarquées dans la note en base64, réduites à 1600 px ; une note ne dépasse pas 8 Mo. Pas encore : client Android, biométrie, pièces jointes autres que des images, dessin, recherche, service worker.
+A first prototype covers the server and the webapp: creating and unlocking the vault, Markdown notes (reading, editing, deleting), local cache, sync and conflict resolution. The editor has a toolbar (bold, italic, links, link to a note, code, lists, checkboxes, headings, table, date, image) and a side-by-side preview. Images are embedded in the note in base64, downscaled to 1600 px; a note cannot exceed 8 MB. Not yet: Android client, biometrics, attachments other than images, drawing, search, service worker.
 
-### Lancer
-
-```
-make deploy                 # construit l'image et démarre le conteneur
-```
-
-Au premier lancement, `make deploy` crée `.env` (utilisateur propriétaire des fichiers, port) et le dossier `data`. `make` seul liste les autres cibles : `build`, `stop`, `logs`, `status`, `test`.
-
-Ouvrir <http://localhost:8000> et choisir un mot de passe : le coffre est créé à la première ouverture. Il n'y a rien d'autre à retenir : l'accès au serveur est protégé par un jeton dérivé du mot de passe. La webapp exige `localhost` ou HTTPS.
-
-### Fichiers chiffrés
-
-Ils sont dans `./data`, sur l'hôte : `identity.age` (la clé du coffre, chiffrée par le mot de passe), `notes/<id>.md.age`, et `auth.json` (de quoi vérifier le jeton d'accès ; inutile pour déchiffrer). Supprimer le conteneur ou l'image n'y touche pas ; sauvegarder le coffre revient à copier ce dossier.
-
-Le format est celui d'[age](https://age-encryption.org). Pour tout déchiffrer sans yuzu :
+### Run
 
 ```
-tools/dechiffrer.sh data notes-en-clair
+make up                     # builds the image and starts the container
 ```
 
-### Développer
+On first launch, `make up` creates `.env` (user owning the files, port) and the `data` folder. `make` alone lists the other targets: `build`, `down`, `logs`, `status`, `test`.
+
+Open <http://localhost:8000> and choose a password: the vault is created on first opening. There is nothing else to remember: access to the server is protected by a token derived from the password. The webapp requires `localhost` or HTTPS.
+
+### Encrypted files
+
+They are in `./data`, on the host: `identity.age` (the vault key, encrypted with the password), `notes/<id>.md.age`, and `auth.json` (what is needed to verify the access token; not needed for decryption). Removing the container or the image does not touch them; backing up the vault amounts to copying this folder.
+
+The format is that of [age](https://age-encryption.org). To decrypt everything without yuzu:
+
+```
+tools/decrypt.sh data decrypted-notes
+```
+
+### Develop
 
 ```
 cd server && python -m venv .venv && .venv/bin/pip install -e '.[test]' && .venv/bin/pytest
 .venv/bin/yuzu_server --data_dir ../data --port 8000
 
 cd web && npm install && npm test && npm run check
-npm run dev                 # webapp sur http://localhost:5173, API relayée vers le port 8000
+npm run dev                 # webapp on http://localhost:5173, API proxied to port 8000
 ```
 
-- `server/` : dépôt de fichiers (FastAPI), sans base de données.
-- `web/` : webapp (Svelte, TypeScript). La synchro est dans `web/src/lib/sync.ts`.
+- `server/`: file store (FastAPI), no database.
+- `web/`: webapp (Svelte, TypeScript). The sync code is in `web/src/lib/sync.ts`.

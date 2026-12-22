@@ -3,7 +3,7 @@
 
   interface Props {
     text: string
-    /** Clic sur un lien vers une autre note. */
+    /** Click on a link to another note. */
     onnote?: (id: string) => void
   }
   let { text, onnote }: Props = $props()

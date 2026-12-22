@@ -1,4 +1,4 @@
-// Client HTTP du dépôt de fichiers chiffrés.
+// HTTP client for the encrypted file store.
 
 export class Offline extends Error {}
 export class Unauthorized extends Error {}
@@ -10,12 +10,12 @@ export interface RemoteFile {
 
 export interface Api {
   list(): Promise<{ id: string; version: string }[]>
-  /** null si le fichier n'existe pas sur le serveur. */
+  /** null if the file does not exist on the server. */
   get(id: string): Promise<RemoteFile | null>
-  /** base = version sur laquelle l'écriture est basée, null pour une création.
-   *  Renvoie la nouvelle version, ou null si le serveur signale un conflit. */
+  /** base = version the write is based on, null when creating.
+   *  Returns the new version, or null if the server reports a conflict. */
   put(id: string, data: Uint8Array, base: string | null): Promise<string | null>
-  /** Renvoie false si le serveur signale un conflit. Une note déjà absente compte comme supprimée. */
+  /** Returns false if the server reports a conflict. A note that is already gone counts as deleted. */
   remove(id: string, base: string): Promise<boolean>
 }
 
@@ -24,7 +24,7 @@ const etagOf = (response: Response) => (response.headers.get('ETag') ?? '').repl
 const toBase64 = (data: Uint8Array) => btoa(Array.from(data, (byte) => String.fromCharCode(byte)).join(''))
 
 export class HttpApi implements Api {
-  /** Jeton d'accès, dérivé du mot de passe (voir deriveToken). */
+  /** Access token, derived from the password (see deriveToken). */
   token = ''
 
   constructor(private baseUrl = '') {}
@@ -38,16 +38,16 @@ export class HttpApi implements Api {
         headers: { ...init.headers, Authorization: `Bearer ${this.token}` },
       })
     } catch {
-      throw new Offline('serveur injoignable')
+      throw new Offline('server unreachable')
     }
-    if (response.status === 401) throw new Unauthorized('accès refusé par le serveur')
-    if (response.status === 429) throw new Error('Trop de tentatives : réessaie dans une minute.')
-    if (response.status >= 500) throw new Offline(`erreur serveur ${response.status}`)
+    if (response.status === 401) throw new Unauthorized('access denied by the server')
+    if (response.status === 429) throw new Error('Too many attempts: try again in a minute.')
+    if (response.status >= 500) throw new Offline(`server error ${response.status}`)
     return response
   }
 
   private static fail(response: Response): never {
-    throw new Error(`réponse inattendue du serveur : ${response.status}`)
+    throw new Error(`unexpected response from the server: ${response.status}`)
   }
 
   private async getFile(path: string): Promise<RemoteFile | null> {
@@ -90,7 +90,7 @@ export class HttpApi implements Api {
     return this.getFile('/api/identity')
   }
 
-  /** Sel avec lequel dériver le jeton d'accès ; null si le serveur n'a pas encore de coffre. */
+  /** Salt used to derive the access token; null if the server has no vault yet. */
   async getSalt(): Promise<string | null> {
     const response = await this.request('/api/auth')
     if (response.status === 404) return null
@@ -98,7 +98,7 @@ export class HttpApi implements Api {
     return ((await response.json()) as { salt: string }).salt
   }
 
-  /** Crée le coffre sur le serveur. Renvoie false s'il en existe déjà un. */
+  /** Creates the vault on the server. Returns false if there already is one. */
   async setup(salt: string, token: string, identity: Uint8Array) {
     const response = await this.request('/api/setup', {
       method: 'POST',

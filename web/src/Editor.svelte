@@ -14,7 +14,7 @@
   interface Props {
     value: string
     onchange: (value: string) => void
-    /** Notes vers lesquelles on peut faire un lien. */
+    /** Notes that can be linked to. */
     notes: { id: string; title: string }[]
   }
   let { value, onchange, notes }: Props = $props()
@@ -30,7 +30,7 @@
   let chosen = $state<Layout>((localStorage.getItem(LAYOUT_KEY) as Layout | null) ?? 'split')
   let layout = $derived<Layout>(chosen === 'split' && narrow ? 'editor' : chosen)
 
-  // l'aperçu suit la frappe avec un léger retard, pour ne pas tout recalculer à chaque touche
+  // the preview follows typing with a slight delay, to avoid recomputing everything on each keystroke
   let previewText = $state(untrack(() => value))
   $effect(() => {
     const text = value
@@ -57,7 +57,7 @@
       const dataUrl = await imageToDataUrl(file)
       if (!view) return
       if (view.state.doc.length + dataUrl.length > MAX_NOTE_BYTES) {
-        throw new Error('Image refusée : la note dépasserait 8 Mo. Réduis l\'image, ou répartis les images sur plusieurs notes.')
+        throw new Error('Image rejected: the note would exceed 8 MB. Shrink the image, or spread the images over several notes.')
       }
       run(image(file.name ?? 'image', dataUrl, at === undefined ? undefined : Math.min(at, view.state.doc.length)))
     } catch (e) {
@@ -67,7 +67,7 @@
 
   const images = (data: DataTransfer | null) => [...(data?.files ?? [])].filter((file) => file.type.startsWith('image/'))
 
-  /** Défilement de l'aperçu calé sur celui de l'éditeur, en proportion. */
+  /** Scrolls the preview along with the editor, proportionally. */
   function syncScroll() {
     if (!view || !preview) return
     const source = view.scrollDOM

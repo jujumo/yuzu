@@ -24,20 +24,20 @@ def setup_logging(verbose: str = 'info', log_file: Optional[Path] = None):
 
 def serve(data_dir: Path = Path('/data'), static_dir: Optional[Path] = None, host: str = '0.0.0.0',
           port: int = 8000, verbose: Level = 'info', log_file: Optional[Path] = None):
-    """Sert le dépôt de fichiers chiffrés, et la webapp si static_dir est donné.
+    """Serve the encrypted file store, and the webapp if static_dir is given.
 
-    L'accès est protégé par un jeton que le client dérive du mot de passe du coffre.
+    Access is protected by a token that the client derives from the vault password.
 
     Args:
-        data_dir: dossier des fichiers chiffrés (identity.age et notes/).
-        static_dir: dossier de la webapp compilée.
-        host: adresse d'écoute.
-        port: port d'écoute.
-        verbose: niveau de log.
-        log_file: écrire les logs dans ce fichier plutôt que sur la console.
+        data_dir: directory of the encrypted files (identity.age and notes/).
+        static_dir: directory of the built webapp.
+        host: address to listen on.
+        port: port to listen on.
+        verbose: log level.
+        log_file: write logs to this file instead of the console.
     """
     setup_logging(verbose, log_file)
-    logger.info('fichiers chiffrés dans %s', data_dir)
+    logger.info('encrypted files in %s', data_dir)
     app = create_app(data_dir, static_dir)
     uvicorn.run(app, host=host, port=port, log_config=None)
 

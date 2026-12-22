@@ -10,7 +10,7 @@ TOKEN = 'ab' * 32
 SALT = 'cd' * 16
 AUTH = {'Authorization': f'Bearer {TOKEN}'}
 NOTE = 'abcdef0123456789'
-SETUP = {'salt': SALT, 'token': TOKEN, 'identity': base64.b64encode(b'cle').decode()}
+SETUP = {'salt': SALT, 'token': TOKEN, 'identity': base64.b64encode(b'key').decode()}
 
 
 @pytest.fixture
@@ -30,24 +30,24 @@ def etag(data: bytes) -> str:
 
 def test_setup_creates_the_vault_once(empty, tmp_path):
     assert empty.get('/api/auth').status_code == 404
-    assert empty.get('/api/files', headers=AUTH).status_code == 401  # pas de coffre, pas d'accès
+    assert empty.get('/api/files', headers=AUTH).status_code == 401  # no vault, no access
     assert empty.post('/api/setup', json=SETUP).status_code == 201
     assert empty.get('/api/auth').json() == {'salt': SALT}
-    assert (tmp_path / 'identity.age').read_bytes() == b'cle'
-    assert TOKEN not in (tmp_path / 'auth.json').read_text()  # seule l'empreinte du jeton est gardée
-    # un second appareil ne peut pas écraser le coffre
-    other = {**SETUP, 'token': 'ef' * 32, 'identity': base64.b64encode(b'autre').decode()}
+    assert (tmp_path / 'identity.age').read_bytes() == b'key'
+    assert TOKEN not in (tmp_path / 'auth.json').read_text()  # only the token's hash is kept
+    # a second device cannot overwrite the vault
+    other = {**SETUP, 'token': 'ef' * 32, 'identity': base64.b64encode(b'other').decode()}
     assert empty.post('/api/setup', json=other).status_code == 409
-    assert empty.get('/api/identity', headers=AUTH).content == b'cle'
+    assert empty.get('/api/identity', headers=AUTH).content == b'key'
 
 
 def test_setup_refuses_an_existing_identity(empty, tmp_path):
-    (tmp_path / 'identity.age').write_bytes(b'ancienne')
+    (tmp_path / 'identity.age').write_bytes(b'previous')
     assert empty.post('/api/setup', json=SETUP).status_code == 409
-    assert (tmp_path / 'identity.age').read_bytes() == b'ancienne'
+    assert (tmp_path / 'identity.age').read_bytes() == b'previous'
 
 
-@pytest.mark.parametrize('field,value', [('salt', 'court'), ('token', 'x' * 64), ('identity', '***')])
+@pytest.mark.parametrize('field,value', [('salt', 'short'), ('token', 'x' * 64), ('identity', '***')])
 def test_setup_validates_its_input(empty, field, value):
     assert empty.post('/api/setup', json={**SETUP, field: value}).status_code in (400, 422)
 
@@ -55,7 +55,7 @@ def test_setup_validates_its_input(empty, field, value):
 def test_token_required(client):
     assert client.get('/api/files').status_code == 401
     assert client.get('/api/identity').status_code == 401
-    assert client.get('/api/files', headers={'Authorization': 'Bearer faux'}).status_code == 401
+    assert client.get('/api/files', headers={'Authorization': 'Bearer wrong'}).status_code == 401
     assert client.get('/api/files', headers=AUTH).status_code == 200
 
 
@@ -84,17 +84,17 @@ def test_write_needs_a_base_version(client):
 def test_create_conflicts_if_exists(client):
     headers = {**AUTH, 'If-None-Match': '*'}
     assert client.put(f'/api/files/{NOTE}', content=b'v1', headers=headers).status_code == 200
-    r = client.put(f'/api/files/{NOTE}', content=b'autre', headers=headers)
+    r = client.put(f'/api/files/{NOTE}', content=b'other', headers=headers)
     assert r.status_code == 412 and r.headers['ETag'] == etag(b'v1')
 
 
 def test_update_and_conflict(client):
     client.put(f'/api/files/{NOTE}', content=b'v1', headers={**AUTH, 'If-None-Match': '*'})
-    # deux clients partent de v1 : le premier arrivé gagne
+    # two clients start from v1: first come, first served
     assert client.put(f'/api/files/{NOTE}', content=b'v2a', headers={**AUTH, 'If-Match': etag(b'v1')}).status_code == 200
     r = client.put(f'/api/files/{NOTE}', content=b'v2b', headers={**AUTH, 'If-Match': etag(b'v1')})
     assert r.status_code == 412 and r.headers['ETag'] == etag(b'v2a')
-    # refusé tant que le client ne repart pas de la version courante
+    # refused until the client starts from the current version
     assert client.put(f'/api/files/{NOTE}', content=b'v2b', headers={**AUTH, 'If-Match': etag(b'v1')}).status_code == 412
     assert client.get(f'/api/files/{NOTE}', headers=AUTH).content == b'v2a'
     assert client.put(f'/api/files/{NOTE}', content=b'v3', headers={**AUTH, 'If-Match': etag(b'v2a')}).status_code == 200
@@ -108,7 +108,7 @@ def test_update_of_deleted_note_conflicts(client):
 def test_delete(client):
     client.put(f'/api/files/{NOTE}', content=b'v1', headers={**AUTH, 'If-None-Match': '*'})
     assert client.delete(f'/api/files/{NOTE}', headers=AUTH).status_code == 428
-    assert client.delete(f'/api/files/{NOTE}', headers={**AUTH, 'If-Match': etag(b'vieux')}).status_code == 412
+    assert client.delete(f'/api/files/{NOTE}', headers={**AUTH, 'If-Match': etag(b'old')}).status_code == 412
     assert client.delete(f'/api/files/{NOTE}', headers={**AUTH, 'If-Match': etag(b'v1')}).status_code == 204
     assert client.get(f'/api/files/{NOTE}', headers=AUTH).status_code == 404
     assert client.delete(f'/api/files/{NOTE}', headers={**AUTH, 'If-Match': etag(b'v1')}).status_code == 404

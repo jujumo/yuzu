@@ -6,7 +6,7 @@ import { Sync, type ConflictInfo, type Resolution } from './sync'
 const bytes = (text: string) => new TextEncoder().encode(text)
 const text = (data: Uint8Array | null | undefined) => (data ? new TextDecoder().decode(data) : null)
 
-/** Serveur en mémoire, avec les mêmes règles que le vrai. */
+/** In-memory server, with the same rules as the real one. */
 class FakeServer implements Api {
   files = new Map<string, { data: Uint8Array; version: string }>()
   online = true
@@ -15,7 +15,7 @@ class FakeServer implements Api {
   private check() {
     if (!this.online) throw new Offline()
   }
-  /** Écriture faite par un autre appareil. */
+  /** Write made by another device. */
   set(id: string, content: string) {
     const version = `v${++this.counter}`
     this.files.set(id, { data: bytes(content), version })
@@ -69,13 +69,13 @@ beforeEach(async () => {
       asked.push(conflict)
       return answer
     },
-    newId: () => `copie${++ids}`,
-    makeCopy: async (data) => bytes(`${text(data)} (copie)`),
+    newId: () => `copy${++ids}`,
+    makeCopy: async (data) => bytes(`${text(data)} (copy)`),
   })
 })
 
-describe('ouverture', () => {
-  it('télécharge les notes nouvelles ou modifiées et retire les disparues', async () => {
+describe('opening', () => {
+  it('downloads new or changed notes and drops the missing ones', async () => {
     server.set('a', 'A1')
     server.set('b', 'B1')
     expect(await sync.open()).toBe('ok')
@@ -90,7 +90,7 @@ describe('ouverture', () => {
     expect(asked).toEqual([])
   })
 
-  it('garde la dernière version connue si le serveur est injoignable', async () => {
+  it('keeps the last known version if the server is unreachable', async () => {
     server.set('a', 'A1')
     await sync.open()
     server.online = false
@@ -99,7 +99,7 @@ describe('ouverture', () => {
     expect(await local('a')).toBe('A1')
   })
 
-  it('envoie les modifications restées en attente', async () => {
+  it('sends the changes left pending', async () => {
     server.set('a', 'A1')
     await sync.open()
     server.online = false
@@ -115,30 +115,30 @@ describe('ouverture', () => {
     expect(cache.meta('a')).toEqual({ base: server.files.get('a')!.version, pending: false, deleted: false })
   })
 
-  it('repose la question pour un conflit laissé en suspens', async () => {
+  it('asks again about a conflict left unresolved', async () => {
     server.set('a', 'A1')
     await sync.open()
-    await edit('a', 'mienne')
-    server.set('a', 'autre')
+    await edit('a', 'mine')
+    server.set('a', 'other')
     expect(await sync.push('a')).toBe('conflict')
     expect(await sync.open()).toBe('conflict')
     expect(asked.length).toBe(2)
-    expect(await local('a')).toBe('mienne')
-    expect(server.content('a')).toBe('autre')
+    expect(await local('a')).toBe('mine')
+    expect(server.content('a')).toBe('other')
 
     answer = 'theirs'
     expect(await sync.open()).toBe('ok')
-    expect(await local('a')).toBe('autre')
+    expect(await local('a')).toBe('other')
   })
 })
 
-describe('fin d\'édition', () => {
+describe('end of editing', () => {
   beforeEach(async () => {
     server.set('a', 'A1')
     await sync.open()
   })
 
-  it('envoie la modification quand le serveur n\'a pas bougé', async () => {
+  it('sends the change when the server has not moved', async () => {
     await edit('a', 'A2')
     expect(await sync.push('a')).toBe('ok')
     expect(server.content('a')).toBe('A2')
@@ -146,89 +146,89 @@ describe('fin d\'édition', () => {
     expect(asked).toEqual([])
   })
 
-  it('crée une nouvelle note', async () => {
+  it('creates a new note', async () => {
     await edit('n', 'N1')
     expect(await sync.push('n')).toBe('ok')
     expect(server.content('n')).toBe('N1')
   })
 
-  it('conflit, « ma version » : remplace celle du serveur', async () => {
-    await edit('a', 'mienne')
-    server.set('a', 'autre')
+  it('conflict, "my version": replaces the server version', async () => {
+    await edit('a', 'mine')
+    server.set('a', 'other')
     answer = 'mine'
     expect(await sync.push('a')).toBe('ok')
-    expect(text(asked[0].local)).toBe('mienne')
-    expect(text(asked[0].remote)).toBe('autre')
-    expect(server.content('a')).toBe('mienne')
+    expect(text(asked[0].local)).toBe('mine')
+    expect(text(asked[0].remote)).toBe('other')
+    expect(server.content('a')).toBe('mine')
     expect(cache.meta('a')!.pending).toBe(false)
   })
 
-  it('conflit, « celle du serveur » : abandonne la modification locale', async () => {
-    await edit('a', 'mienne')
-    server.set('a', 'autre')
+  it('conflict, "server version": discards the local change', async () => {
+    await edit('a', 'mine')
+    server.set('a', 'other')
     answer = 'theirs'
     expect(await sync.push('a')).toBe('ok')
-    expect(server.content('a')).toBe('autre')
-    expect(await local('a')).toBe('autre')
+    expect(server.content('a')).toBe('other')
+    expect(await local('a')).toBe('other')
     expect(cache.meta('a')!.pending).toBe(false)
   })
 
-  it('conflit, « les deux » : ma version devient une nouvelle note', async () => {
-    await edit('a', 'mienne')
-    server.set('a', 'autre')
+  it('conflict, "both": my version becomes a new note', async () => {
+    await edit('a', 'mine')
+    server.set('a', 'other')
     answer = 'both'
     expect(await sync.push('a')).toBe('ok')
-    expect(server.content('a')).toBe('autre')
-    expect(await local('a')).toBe('autre')
-    expect(server.content('copie1')).toBe('mienne (copie)')
-    expect(await local('copie1')).toBe('mienne (copie)')
+    expect(server.content('a')).toBe('other')
+    expect(await local('a')).toBe('other')
+    expect(server.content('copy1')).toBe('mine (copy)')
+    expect(await local('copy1')).toBe('mine (copy)')
   })
 
-  it('conflit non tranché : rien n\'est perdu, la note reste en attente', async () => {
-    await edit('a', 'mienne')
-    server.set('a', 'autre')
+  it('unresolved conflict: nothing is lost, the note stays pending', async () => {
+    await edit('a', 'mine')
+    server.set('a', 'other')
     expect(await sync.push('a')).toBe('conflict')
-    expect(await local('a')).toBe('mienne')
-    expect(server.content('a')).toBe('autre')
+    expect(await local('a')).toBe('mine')
+    expect(server.content('a')).toBe('other')
     expect(cache.meta('a')!.pending).toBe(true)
   })
 
-  it('supprime une note', async () => {
+  it('deletes a note', async () => {
     await remove('a')
     expect(await sync.push('a')).toBe('ok')
     expect(server.files.has('a')).toBe(false)
     expect(cache.ids()).toEqual([])
   })
 
-  it('modifiée ici, supprimée sur le serveur : « ma version » la recrée', async () => {
-    await edit('a', 'mienne')
+  it('changed here, deleted on the server: "my version" recreates it', async () => {
+    await edit('a', 'mine')
     server.files.delete('a')
     answer = 'mine'
     expect(await sync.push('a')).toBe('ok')
     expect(asked[0].remote).toBeNull()
-    expect(server.content('a')).toBe('mienne')
+    expect(server.content('a')).toBe('mine')
   })
 
-  it('supprimée ici, modifiée sur le serveur : « celle du serveur » la restaure', async () => {
+  it('deleted here, changed on the server: "server version" restores it', async () => {
     await remove('a')
-    server.set('a', 'autre')
+    server.set('a', 'other')
     answer = 'theirs'
     expect(await sync.push('a')).toBe('ok')
     expect(asked[0].local).toBeNull()
-    expect(await local('a')).toBe('autre')
+    expect(await local('a')).toBe('other')
     expect(cache.meta('a')!.deleted).toBe(false)
   })
 
-  it('supprimée ici, modifiée sur le serveur : « ma version » la supprime', async () => {
+  it('deleted here, changed on the server: "my version" deletes it', async () => {
     await remove('a')
-    server.set('a', 'autre')
+    server.set('a', 'other')
     answer = 'mine'
     expect(await sync.push('a')).toBe('ok')
     expect(server.files.has('a')).toBe(false)
     expect(cache.ids()).toEqual([])
   })
 
-  it('supprimée des deux côtés : aucune question', async () => {
+  it('deleted on both sides: no question asked', async () => {
     await remove('a')
     server.files.delete('a')
     expect(await sync.push('a')).toBe('ok')
@@ -236,7 +236,7 @@ describe('fin d\'édition', () => {
     expect(cache.ids()).toEqual([])
   })
 
-  it('serveur injoignable : l\'envoi est repoussé', async () => {
+  it('server unreachable: sending is postponed', async () => {
     server.online = false
     await edit('a', 'A2')
     expect(await sync.push('a')).toBe('offline')

@@ -33,7 +33,7 @@
   let session = $state.raw<Session | null>(null)
   let notes = $state<Note[]>([])
   let selectedId = $state<string | null>(null)
-  let draft = $state<string | null>(null) // non null = mode édition
+  let draft = $state<string | null>(null) // non-null = editing mode
   let status = $state<Outcome | 'syncing'>('ok')
   let conflict = $state<PendingConflict | null>(null)
   let error = $state('')
@@ -42,7 +42,7 @@
   let pendingCount = $derived(notes.filter((note) => note.pending).length)
   let linkable = $derived(notes.filter((note) => note.id !== selectedId).map(({ id, title }) => ({ id, title })))
 
-  const SALT_KEY = 'yuzu.salt' // gardé pour redériver le jeton quand on déverrouille hors ligne
+  const SALT_KEY = 'yuzu.salt' // kept to derive the token again when unlocking offline
 
   async function unlock(password: string, create: boolean): Promise<'ok' | 'create'> {
     const api = new HttpApi()
@@ -54,33 +54,33 @@
     try {
       let salt = await api.getSalt()
       if (salt === null) {
-        // aucun coffre sur le serveur : le créer, après confirmation du mot de passe
+        // no vault on the server: create it, once the password is confirmed
         if (!create) return 'create'
         salt = newSalt()
         api.token = await deriveToken(password, salt)
         const created = await createIdentity(password)
-        if (!(await api.setup(salt, api.token, created.file))) throw new Error('Un coffre vient d\'être créé par un autre appareil. Réessaie.')
+        if (!(await api.setup(salt, api.token, created.file))) throw new Error('Another device has just created a vault. Try again.')
         file = created.file
       } else {
         api.token = await deriveToken(password, salt)
         try {
           file = (await api.getIdentity())?.data ?? null
         } catch (e) {
-          throw e instanceof Unauthorized ? new WrongPassword('mot de passe incorrect') : e
+          throw e instanceof Unauthorized ? new WrongPassword('wrong password') : e
         }
-        if (!file) throw new Error('Le serveur n\'a plus la clé du coffre (identity.age).')
+        if (!file) throw new Error('The server no longer has the vault key (identity.age).')
       }
       localStorage.setItem(SALT_KEY, salt)
       const cached = await cache.readIdentity()
       if (!cached || !sameBytes(cached, file)) {
-        await cache.clear() // le cache appartenait à un autre coffre
+        await cache.clear() // the cache belonged to another vault
         await cache.writeIdentity(file)
       }
     } catch (e) {
       if (!(e instanceof Offline)) throw e
       const salt = localStorage.getItem(SALT_KEY)
       file = await cache.readIdentity()
-      if (!file || !salt) throw new Error('Serveur injoignable, et aucune copie locale du coffre sur cet appareil.')
+      if (!file || !salt) throw new Error('Server unreachable, and no local copy of the vault on this device.')
       api.token = await deriveToken(password, salt)
     }
     identity = await unlockIdentity(file, password)
@@ -89,7 +89,7 @@
     const sync = new Sync(api, cache, {
       newId,
       resolve: (info) => askUser(vault, info),
-      makeCopy: async (data) => vault.encrypt(withTitleSuffix(await vault.decrypt(data), '(copie en conflit)')),
+      makeCopy: async (data) => vault.encrypt(withTitleSuffix(await vault.decrypt(data), '(conflicted copy)')),
     })
     session = { cache, vault, sync }
     await synchronize()
@@ -130,11 +130,11 @@
       const text = await vault.decrypt(data)
       loaded.push({ id, text, title: titleOf(text), pending: meta.pending })
     }
-    notes = loaded.sort((a, b) => a.title.localeCompare(b.title, 'fr'))
+    notes = loaded.sort((a, b) => a.title.localeCompare(b.title, 'en'))
     if (selectedId && !loaded.some((note) => note.id === selectedId)) selectedId = null
   }
 
-  /** Lance une synchro puis recharge les notes depuis le cache. */
+  /** Runs a sync, then reloads the notes from the cache. */
   async function withSync(job: (current: Session) => Promise<Outcome>) {
     const current = session
     if (!current) return
@@ -178,7 +178,7 @@
 
   async function deleteNote() {
     const note = selected
-    if (!note || !confirm(`Supprimer « ${note.title} » ?`)) return
+    if (!note || !confirm(`Delete “${note.title}”?`)) return
     draft = null
     selectedId = null
     await withSync(async ({ cache, sync }) => {
@@ -192,10 +192,10 @@
     selectedId = id
   }
 
-  /** Suit un lien `:/id` vers une autre note. */
+  /** Follows a `:/id` link to another note. */
   function openNote(id: string) {
     if (notes.some((note) => note.id === id)) selectedId = id
-    else error = 'La note visée par ce lien n\'existe plus.'
+    else error = 'The note this link points to no longer exists.'
   }
 </script>
 
@@ -206,30 +206,30 @@
     <aside>
       <header>
         <strong>yuzu</strong>
-        <button onclick={createNote} disabled={draft !== null}>Nouvelle note</button>
+        <button onclick={createNote} disabled={draft !== null}>New note</button>
       </header>
       <ul>
         {#each notes as note (note.id)}
           <li>
             <button class={['note', note.id === selectedId && 'active']} onclick={() => select(note.id)}>
               {note.title}
-              {#if note.pending}<span class="pending" title="Pas encore envoyée au serveur">●</span>{/if}
+              {#if note.pending}<span class="pending" title="Not sent to the server yet">●</span>{/if}
             </button>
           </li>
         {:else}
-          <li class="muted empty">Aucune note.</li>
+          <li class="muted empty">No notes.</li>
         {/each}
       </ul>
       <footer>
         <span class={['status', (status === 'offline' || status === 'conflict') && 'warning']}>
-          {#if status === 'syncing'}Synchronisation…
-          {:else if status === 'offline'}Serveur injoignable
-          {:else if status === 'conflict'}Conflit à résoudre
-          {:else}Synchronisé{/if}
-          {#if pendingCount && status !== 'syncing'}· {pendingCount} en attente{/if}
+          {#if status === 'syncing'}Syncing…
+          {:else if status === 'offline'}Server unreachable
+          {:else if status === 'conflict'}Conflict to resolve
+          {:else}Synced{/if}
+          {#if pendingCount && status !== 'syncing'}· {pendingCount} pending{/if}
         </span>
-        <button onclick={synchronize} disabled={status === 'syncing' || draft !== null}>Synchroniser</button>
-        <button onclick={lock}>Verrouiller</button>
+        <button onclick={synchronize} disabled={status === 'syncing' || draft !== null}>Sync</button>
+        <button onclick={lock}>Lock</button>
       </footer>
     </aside>
 
@@ -240,11 +240,11 @@
           <button class="back" onclick={() => (selectedId = null)} disabled={draft !== null}>←</button>
           <h1>{selected.title}</h1>
           {#if draft === null}
-            <button class="primary" onclick={() => (draft = selected.text)}>Modifier</button>
-            <button class="danger" onclick={deleteNote}>Supprimer</button>
+            <button class="primary" onclick={() => (draft = selected.text)}>Edit</button>
+            <button class="danger" onclick={deleteNote}>Delete</button>
           {:else}
-            <button class="primary" onclick={finishEditing}>Terminer</button>
-            <button onclick={() => (draft = null)}>Annuler</button>
+            <button class="primary" onclick={finishEditing}>Done</button>
+            <button onclick={() => (draft = null)}>Cancel</button>
           {/if}
         </header>
         {#if draft === null}
@@ -255,7 +255,7 @@
           {/key}
         {/if}
       {:else}
-        <p class="muted placeholder">Choisis une note, ou crées-en une.</p>
+        <p class="muted placeholder">Pick a note, or create one.</p>
       {/if}
     </main>
   </div>

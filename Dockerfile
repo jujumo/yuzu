@@ -1,4 +1,4 @@
-# Étape 1 : compiler la webapp
+# Stage 1: build the webapp
 FROM node:22-slim AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
@@ -6,7 +6,7 @@ RUN npm ci
 COPY web/ ./
 RUN npm run build
 
-# Étape 2 : le serveur, qui sert aussi la webapp
+# Stage 2: the server, which also serves the webapp
 FROM python:3.13-slim
 COPY server/pyproject.toml /app/
 COPY server/yuzu_server /app/yuzu_server

@@ -1,239 +1,239 @@
-# Estimation : développer le coffre-fort de notes
+# Estimate: building the notes vault
 
-Les chiffres sont mes estimations, en jours de travail concentré pour un développeur seul assisté par Claude Code. Un premier proto existe (serveur, webapp, synchro : voir le `README.md`), mais les chiffres n'ont pas été recalés dessus.
+The figures are my own estimates, in days of focused work for a single developer assisted by Claude Code. A first prototype exists (server, webapp, sync: see `README.md`), but the figures have not been adjusted to it.
 
-## Architecture cible
+## Target architecture
 
-Pas de base de données, ni côté client ni côté serveur : le coffre est un ensemble de fichiers Markdown (moins de 100 notes) et de pièces jointes, chiffrés un par un. Le même code TypeScript tourne dans deux enveloppes :
+No database, on either the client or the server: the vault is a set of Markdown files (fewer than 100 notes) and attachments, encrypted one by one. The same TypeScript code runs in two shells:
 
-- **PWA** pour Windows et Linux ;
-- **application Android** (Capacitor), qui embarque le code et stocke le cache dans le dossier privé de l'application, pour un mode hors ligne garanti.
+- a **PWA** for Windows and Linux;
+- an **Android application** (Capacitor), which bundles the code and stores the cache in the application's private folder, for guaranteed offline use.
 
-Le serveur est un simple dépôt de fichiers chiffrés. Il fait référence ; chaque client en garde un cache.
+The server is a plain store of encrypted files. It is authoritative; each client keeps a cache of it.
 
 ```
-Client (PWA ou appli Android)               Serveur (Docker)
+Client (PWA or Android app)                 Server (Docker)
 ┌────────────────────────────────┐          ┌─────────────────────────┐
-│ Éditeur Markdown + aperçu      │          │ API HTTP minimale       │
-│ Crypto (clé en mémoire)        │  HTTPS   │ files/  (chiffrés)      │
-│ Cache de fichiers chiffrés     │ ◄──────► │ identity.age            │
-│  · PWA : OPFS                  │          └─────────────────────────┘
-│  · Android : dossier privé     │
+│ Markdown editor + preview      │          │ Minimal HTTP API        │
+│ Crypto (key in memory)         │  HTTPS   │ files/  (encrypted)     │
+│ Cache of encrypted files       │ ◄──────► │ identity.age            │
+│  · PWA: OPFS                   │          └─────────────────────────┘
+│  · Android: private folder     │
 └────────────────────────────────┘
 ```
 
-Le serveur ne voit ni le mot de passe, ni les clés, ni les titres, ni le contenu des notes. Il voit le nombre et la taille des fichiers.
+The server sees neither the password, nor the keys, nor the titles, nor the content of the notes. It sees the number and size of the files.
 
-### Pourquoi pas un conteneur à la VeraCrypt
+### Why not a VeraCrypt-style container
 
-- VeraCrypt n'existe que sur Windows, Linux et macOS. Pas de client Android officiel (seulement des applications tierces comme EDS), et rien d'utilisable depuis un navigateur. Le montage demande un pilote ou des droits administrateur.
-- Un conteneur est un seul gros fichier : toute modification le change en entier. Deux appareils modifiés hors ligne donnent un conflit sur tout le coffre, au lieu d'une seule note.
+- VeraCrypt only exists on Windows, Linux and macOS. There is no official Android client (only third-party applications such as EDS), and nothing usable from a browser. Mounting requires a driver or administrator rights.
+- A container is one big file: any change alters the whole of it. Two devices modified offline produce a conflict on the entire vault, instead of on a single note.
 
-Le chiffrement fichier par fichier (l'approche de Cryptomator ou gocryptfs) donne la même protection au repos, fonctionne partout et se synchronise note par note. C'est le choix retenu, au format [age](https://age-encryption.org) : un format ouvert et spécifié, avec plusieurs implémentations libres (age en Go, rage en Rust, typage en TypeScript).
+File-by-file encryption (the approach of Cryptomator or gocryptfs) gives the same protection at rest, works everywhere and syncs note by note. This is the chosen option, in the [age](https://age-encryption.org) format: an open, specified format with several free implementations (age in Go, rage in Rust, typage in TypeScript).
 
-### Format du coffre
+### Vault format
 
-- **Un fichier chiffré par note et par pièce jointe**, nommé par un identifiant aléatoire. Le titre et les étiquettes d'une note sont dans son en-tête YAML, donc chiffrés avec elle.
-- **`notes/<id>.md.age`** : chaque note est chiffrée pour la clé du coffre, une clé age X25519.
-- **`identity.age`** : la clé du coffre, chiffrée par le mot de passe (scrypt). Un nouvel appareil n'a besoin que de ce fichier et du mot de passe.
-- **Version d'un fichier** : l'empreinte SHA-256 de son contenu chiffré, calculée par le serveur. Rien d'autre à stocker.
+- **One encrypted file per note and per attachment**, named with a random identifier. A note's title and tags are in its YAML header, and therefore encrypted with it.
+- **`notes/<id>.md.age`**: each note is encrypted for the vault key, an age X25519 key.
+- **`identity.age`**: the vault key, encrypted with the password (scrypt). A new device only needs this file and the password.
+- **File version**: the SHA-256 hash of its encrypted content, computed by the server. Nothing else to store.
 
-Aucun historique n'est conservé : le serveur ne garde que la dernière version de chaque fichier.
+No history is kept: the server only holds the latest version of each file.
 
-**Pérennité.** Les fichiers chiffrés sont dans un dossier de l'hôte, monté dans le conteneur : ils survivent au serveur. Ils se lisent sans yuzu, avec le CLI `age` :
-
-```
-age -d -o cle.txt identity.age          # demande le mot de passe
-age -d -i cle.txt notes/<id>.md.age     # affiche la note en clair
-```
-
-`tools/dechiffrer.sh` fait la même chose pour tout le coffre.
-
-Le client garde en cache les fichiers chiffrés, et pour chacun la version du serveur sur laquelle il est basé et une marque « en attente » s'il a été modifié localement. La liste des notes et la recherche se font en déchiffrant le cache en mémoire : à moins de 100 fichiers, aucun index n'est nécessaire. Un export donne un dossier de fichiers `.md` en clair.
-
-### Synchronisation
-
-**Serveur.** Il applique les modifications dans l'ordre où elles arrivent. Chaque écriture ou suppression indique la version sur laquelle elle est basée. Si ce n'est plus la version courante, le serveur refuse et renvoie une erreur de conflit ; il continuera à refuser tant que le client n'aura pas renvoyé une modification basée sur la version courante. Le serveur ne fusionne rien.
-
-**Client, à l'ouverture.** Il met son cache à jour :
-
-1. demander la liste des fichiers et de leurs versions ;
-2. envoyer les modifications en attente, avec la gestion de conflit décrite plus bas ;
-3. télécharger les fichiers dont la version a changé, et retirer du cache ceux qui ont disparu du serveur.
-
-Si le serveur est injoignable, le client garde la dernière version connue.
-
-**Client, à l'édition.** Les notes s'ouvrent en lecture. Passer en mode édition permet de modifier la note. Dès que l'édition est terminée :
-
-1. la note est enregistrée dans le cache et marquée « en attente » ;
-2. le client l'envoie au serveur ;
-3. si le serveur accepte, la marque est retirée ;
-4. si le serveur est injoignable, l'envoi est repoussé à la prochaine ouverture de l'application ;
-5. si le serveur renvoie un conflit, le client demande à l'utilisateur quoi faire.
-
-**Conflit.** Le client télécharge la version du serveur et propose trois choix :
-
-- **garder ma version** : elle est renvoyée, basée sur la version courante du serveur, et la remplace ;
-- **garder celle du serveur** : la modification locale est abandonnée ;
-- **garder les deux** : ma version devient une nouvelle note, la note d'origine prend la version du serveur. L'utilisateur peut ensuite les rapprocher à la main.
-
-Tant que l'utilisateur n'a pas choisi, la note reste « en attente » et la question est reposée à la prochaine ouverture. Les cas de suppression suivent la même règle : une note modifiée d'un côté et supprimée de l'autre déclenche la même question.
-
-Ouverture de l'application (● = action locale du client) :
+**Durability.** The encrypted files are in a host folder mounted into the container: they outlive the server. They can be read without yuzu, using the `age` CLI:
 
 ```
-Utilisateur         Client (cache chiffré)                     Serveur
+age -d -o key.txt identity.age          # asks for the password
+age -d -i key.txt notes/<id>.md.age     # prints the decrypted note
+```
+
+`tools/decrypt.sh` does the same for the whole vault.
+
+The client caches the encrypted files and, for each one, the server version it is based on and a "pending" mark if it was changed locally. The note list and search work by decrypting the cache in memory: with fewer than 100 files, no index is needed. An export produces a folder of plaintext `.md` files.
+
+### Synchronization
+
+**Server.** It applies changes in the order they arrive. Each write or deletion states the version it is based on. If that is no longer the current version, the server refuses and returns a conflict error; it will keep refusing until the client sends a change based on the current version. The server merges nothing.
+
+**Client, on opening.** It updates its cache:
+
+1. request the list of files and their versions;
+2. send the pending changes, with the conflict handling described below;
+3. download the files whose version has changed, and drop from the cache those that are gone from the server.
+
+If the server is unreachable, the client keeps the last known version.
+
+**Client, on editing.** Notes open in reading mode. Switching to editing mode allows the note to be changed. As soon as editing is finished:
+
+1. the note is saved to the cache and marked "pending";
+2. the client sends it to the server;
+3. if the server accepts, the mark is cleared;
+4. if the server is unreachable, sending is postponed until the application is next opened;
+5. if the server returns a conflict, the client asks the user what to do.
+
+**Conflict.** The client downloads the server version and offers three choices:
+
+- **keep my version**: it is sent again, based on the server's current version, and replaces it;
+- **keep the server version**: the local change is discarded;
+- **keep both**: my version becomes a new note, and the original note takes the server version. The user can then reconcile them by hand.
+
+Until the user has chosen, the note stays "pending" and the question is asked again on the next opening. Deletions follow the same rule: a note changed on one side and deleted on the other triggers the same question.
+
+Opening the application (● = local client action):
+
+```
+User                Client (encrypted cache)                   Server
     │                          │                                  │
-    │ ouvre et déverrouille    │                                  │
+    │ opens and unlocks        │                                  │
     │─────────────────────────►│ GET /files                       │
     │                          │─────────────────────────────────►│
     │                          │                                  │
-    │                          ╞═ si serveur joignable ═══════════╡
-    │                          │ liste (id, version)              │
+    │                          ╞═ if server reachable ════════════╡
+    │                          │ list (id, version)               │
     │                          │◄─────────────────────────────────│
-    │                          │ ● envoie les modifications en    │
-    │                          │   attente (voir fin d'édition)   │
-    │                          │ GET fichiers dont la version     │
-    │                          │ a changé                         │
+    │                          │ ● sends pending changes          │
+    │                          │   (see end of editing)           │
+    │                          │ GET files whose version          │
+    │                          │ has changed                      │
     │                          │─────────────────────────────────►│
-    │                          │ fichiers chiffrés                │
+    │                          │ encrypted files                  │
     │                          │◄─────────────────────────────────│
-    │                          │ ● met le cache à jour            │
+    │                          │ ● updates the cache              │
     │                          │                                  │
-    │                          ╞═ si serveur injoignable ═════════╡
-    │                          │ ● garde la dernière version      │
-    │                          │   connue                         │
+    │                          ╞═ if server unreachable ══════════╡
+    │                          │ ● keeps the last known           │
+    │                          │   version                        │
     │                          │                                  │
 ```
 
-Fin d'édition :
+End of editing:
 
 ```
-Utilisateur         Client (cache chiffré)                     Serveur
+User                Client (encrypted cache)                   Server
     │                          │                                  │
-    │ édite puis termine       │                                  │
-    │─────────────────────────►│ ● enregistre dans le cache,      │
-    │                          │   marque « en attente »          │
+    │ edits, then finishes     │                                  │
+    │─────────────────────────►│ ● saves to the cache,            │
+    │                          │   marks as "pending"             │
     │                          │ PUT /files/id                    │
-    │                          │ If-Match: version de base        │
+    │                          │ If-Match: base version           │
     │                          │─────────────────────────────────►│
     │                          │                                  │
-    │                          ╞═ si version de base à jour ══════╡
-    │                          │ 200 + nouvelle version           │
+    │                          ╞═ if base version is current ═════╡
+    │                          │ 200 + new version                │
     │                          │◄─────────────────────────────────│
-    │                          │ ● retire la marque               │
+    │                          │ ● clears the mark                │
     │                          │                                  │
-    │                          ╞═ si la note a changé ════════════╡
-    │                          │ 412 conflit                      │
+    │                          ╞═ if the note has changed ════════╡
+    │                          │ 412 conflict                     │
     │                          │◄─────────────────────────────────│
     │                          │ GET /files/id                    │
     │                          │─────────────────────────────────►│
-    │                          │ version du serveur               │
+    │                          │ server version                   │
     │                          │◄─────────────────────────────────│
-    │ que faire ?              │                                  │
+    │ what to do?              │                                  │
     │◄─────────────────────────│                                  │
-    │ ma version, celle du     │                                  │
-    │ serveur, ou les deux     │                                  │
+    │ my version, the          │                                  │
+    │ server's, or both        │                                  │
     │─────────────────────────►│ PUT /files/id (*)                │
-    │                          │ If-Match: version du serveur     │
+    │                          │ If-Match: server version         │
     │                          │─────────────────────────────────►│
-    │                          │ 200 + nouvelle version           │
+    │                          │ 200 + new version                │
     │                          │◄─────────────────────────────────│
-    │                          │ ● retire la marque               │
+    │                          │ ● clears the mark                │
     │                          │                                  │
-    │                          ╞═ si serveur injoignable ═════════╡
-    │                          │ ● reste « en attente » jusqu'à   │
-    │                          │   la prochaine ouverture         │
+    │                          ╞═ if server unreachable ══════════╡
+    │                          │ ● stays "pending" until          │
+    │                          │   the next opening               │
     │                          │                                  │
 ```
 
-(*) Avec « celle du serveur », rien n'est envoyé : la modification locale est abandonnée. Avec « les deux », ma version est envoyée comme nouvelle note.
+(*) With "the server's", nothing is sent: the local change is discarded. With "both", my version is sent as a new note.
 
-### Serveur
+### Server
 
-Opérations avec jeton : lister les fichiers avec leur version, lire un fichier, écrire un fichier sous condition (`If-Match`, ou `If-None-Match: *` pour une création), supprimer sous condition, lire `identity.age`, plus deux opérations sans jeton : lire le sel et créer le coffre (une seule fois). Les données sont des fichiers dans un dossier de l'hôte monté dans le conteneur (bind volume), écrits de façon atomique (fichier temporaire puis renommage) sous un verrou, ce qui garantit l'ordre d'arrivée. L'utilisateur ne retient que le mot de passe : le client en dérive un jeton d'accès (scrypt, avec un sel propre au serveur), et le serveur n'en garde que l'empreinte dans `auth.json`. Ce sel est distinct de celui d'`identity.age`, donc le jeton ne dit rien de la clé du coffre. Sans jeton valide, le serveur ne donne que le sel : rien qui permette de tester des mots de passe hors ligne. Il limite les tentatives à 10 par minute et par adresse. Sauvegarder le coffre revient à copier le dossier.
+Operations with a token: list the files with their version, read a file, write a file conditionally (`If-Match`, or `If-None-Match: *` when creating), delete conditionally, read `identity.age`; plus two operations without a token: read the salt and create the vault (only once). The data are files in a host folder mounted into the container (bind volume), written atomically (temporary file, then rename) under a lock, which guarantees the order of arrival. The user only has to remember the password: the client derives an access token from it (scrypt, with a salt specific to the server), and the server only keeps its hash in `auth.json`. This salt is distinct from the one in `identity.age`, so the token reveals nothing about the vault key. Without a valid token, the server only gives out the salt: nothing that allows passwords to be tested offline. It limits attempts to 10 per minute per address. Backing up the vault amounts to copying the folder.
 
-## Technologies (toutes open source)
+## Technologies (all open source)
 
-| Brique | Choix | Licence |
+| Component | Choice | License |
 |---|---|---|
 | Client | TypeScript, Svelte, Vite | MIT |
-| Éditeur | CodeMirror 6 | MIT |
-| Rendu Markdown | markdown-it (tableaux GFM) + DOMPurify | MIT / Apache-2.0 |
-| Crypto | format age (X25519, scrypt, ChaCha20-Poly1305) via `age-encryption` | BSD-3-Clause |
-| Stockage local PWA | OPFS (Origin Private File System) | standard W3C |
-| Enveloppe Android | Capacitor, plugin Filesystem | MIT |
-| Hors ligne PWA | Service worker via `vite-plugin-pwa` (Workbox) | MIT |
-| Biométrie | Android : Keystore + BiometricPrompt ; Windows : WebAuthn PRF | AOSP / standard W3C |
-| Serveur | Python, FastAPI, système de fichiers | MIT |
+| Editor | CodeMirror 6 | MIT |
+| Markdown rendering | markdown-it (GFM tables) + DOMPurify | MIT / Apache-2.0 |
+| Crypto | age format (X25519, scrypt, ChaCha20-Poly1305) via `age-encryption` | BSD-3-Clause |
+| PWA local storage | OPFS (Origin Private File System) | W3C standard |
+| Android shell | Capacitor, Filesystem plugin | MIT |
+| PWA offline use | Service worker via `vite-plugin-pwa` (Workbox) | MIT |
+| Biometrics | Android: Keystore + BiometricPrompt; Windows: WebAuthn PRF | AOSP / W3C standard |
+| Server | Python, FastAPI, file system | MIT |
 | Tests | Vitest, Playwright, pytest | MIT / Apache-2.0 |
-| Déploiement | Docker Compose derrière le reverse proxy existant | Apache-2.0 |
+| Deployment | Docker Compose behind the existing reverse proxy | Apache-2.0 |
 
-## Principes de sécurité
+## Security principles
 
-- Mot de passe → scrypt → déchiffre `identity.age`, qui contient la clé du coffre (aléatoire). Changer de mot de passe ne rechiffre que ce fichier.
-- Chaque note est chiffrée pour la clé du coffre (X25519, puis ChaCha20-Poly1305 avec une clé propre au fichier).
-- Le cache local ne contient que du chiffré. La clé du coffre ne vit qu'en mémoire et disparaît au verrouillage, à la fermeture ou après inactivité.
-- Biométrie : sur Android, la clé du coffre est chiffrée par une clé du Keystore déverrouillée par l'empreinte ; sur Windows, par le secret d'une passkey PRF. Le mot de passe reste le moyen de secours.
-- Sur Android, le code est dans l'APK : le serveur ne peut pas le remplacer.
+- Password → scrypt → decrypts `identity.age`, which contains the (random) vault key. Changing the password only re-encrypts this file.
+- Each note is encrypted for the vault key (X25519, then ChaCha20-Poly1305 with a per-file key).
+- The local cache only contains encrypted data. The vault key only lives in memory and disappears on locking, on closing or after inactivity.
+- Biometrics: on Android, the vault key is encrypted with a Keystore key unlocked by fingerprint; on Windows, with the secret of a PRF passkey. The password remains the fallback.
+- On Android, the code is in the APK: the server cannot replace it.
 
-## Chiffrage
+## Cost breakdown
 
-### MVP : mot de passe seul
+### MVP: password only
 
-| Lot | Jours |
+| Work item | Days |
 |---|---|
-| Format du coffre et crypto, avec vecteurs de test | 2 – 4 |
-| Cache local en fichiers chiffrés, commun à OPFS et Android | 2 – 4 |
-| Interface : liste, navigation, mise en page PC et mobile | 4 – 6 |
-| Éditeur Markdown (modes lecture et édition), aperçu, tableaux | 3 – 5 |
-| Images et pièces jointes (coller, chiffrer, afficher) | 3 – 4 |
-| Serveur : dépôt de fichiers, écriture conditionnelle, accès par mot de passe, image Docker | 2 – 3 |
-| Synchro : mise à jour du cache, envois en attente, dialogue de conflit | 3 – 5 |
-| Verrouillage par mot de passe et verrouillage automatique | 1 – 2 |
-| PWA : installation, hors ligne, mises à jour | 2 – 3 |
-| Client Android : Capacitor, stockage natif, APK signé | 3 – 5 |
-| Tests de bout en bout sur plusieurs appareils | 3 – 5 |
-| Déploiement Synology / Debian, sauvegarde, doc | 1 – 2 |
-| **Total MVP** | **29 – 48** |
+| Vault format and crypto, with test vectors | 2 – 4 |
+| Local cache as encrypted files, shared by OPFS and Android | 2 – 4 |
+| Interface: list, navigation, desktop and mobile layout | 4 – 6 |
+| Markdown editor (reading and editing modes), preview, tables | 3 – 5 |
+| Images and attachments (paste, encrypt, display) | 3 – 4 |
+| Server: file store, conditional writes, password access, Docker image | 2 – 3 |
+| Sync: cache updates, pending changes, conflict dialog | 3 – 5 |
+| Password locking and automatic locking | 1 – 2 |
+| PWA: installation, offline use, updates | 2 – 3 |
+| Android client: Capacitor, native storage, signed APK | 3 – 5 |
+| End-to-end tests on several devices | 3 – 5 |
+| Synology / Debian deployment, backup, docs | 1 – 2 |
+| **MVP total** | **29 – 48** |
 
-### Version confort : en plus du MVP
+### Comfort version: on top of the MVP
 
-| Lot | Jours |
+| Work item | Days |
 |---|---|
-| Biométrie sur Android (Keystore) et Windows (WebAuthn PRF) | 3 – 5 |
-| Import depuis Joplin | 2 – 3 |
-| Recherche plein texte et étiquettes | 1 – 2 |
-| Comparaison côte à côte des deux versions lors d'un conflit | 1 – 2 |
-| Export en clair et sauvegarde | 1 – 2 |
-| Changement de mot de passe | 1 – 2 |
-| **Total confort** | **9 – 16** |
+| Biometrics on Android (Keystore) and Windows (WebAuthn PRF) | 3 – 5 |
+| Import from Joplin | 2 – 3 |
+| Full-text search and tags | 1 – 2 |
+| Side-by-side comparison of the two versions in a conflict | 1 – 2 |
+| Plaintext export and backup | 1 – 2 |
+| Password change | 1 – 2 |
+| **Comfort total** | **9 – 16** |
 
-Total général : **38 à 64 jours**, soit 2 à 3 mois à temps plein, ou plutôt 4 à 8 mois sur du temps personnel.
+Grand total: **38 to 64 days**, i.e. 2 to 3 months full time, or more likely 4 to 8 months of spare time.
 
-Par rapport à la version précédente (45 à 74 jours) : la synchro sans historique ni fusion automatique passe de 7 – 11 à 3 – 5 jours, et les lots d'historique et de purge disparaissent.
+Compared with the previous version (45 to 74 days): sync without history or automatic merging drops from 7 – 11 to 3 – 5 days, and the history and purge work items disappear.
 
-## Risques
+## Risks
 
-- **Pas d'historique.** Choisir « garder ma version » ou « garder celle du serveur » lors d'un conflit détruit l'autre version. Le seul filet est la sauvegarde du dossier du serveur ; la planifier.
-- **Conflits plus fréquents si l'application reste ouverte.** Le cache n'est rafraîchi qu'à l'ouverture : un onglet resté ouvert plusieurs jours sur le PC édite une version périmée. Le conflit est détecté et rien n'est perdu, mais il faut le résoudre à la main.
-- **Deux enveloppes à maintenir.** Le code est commun, mais le stockage, la biométrie et la distribution (APK à installer et mettre à jour à la main) diffèrent.
-- **Biométrie sur PC.** Windows Hello : seulement à partir de la mise à jour de février 2026 de Windows 11 24H2/25H2. Linux : pas d'authentificateur de plateforme, donc mot de passe ou clé USB. Ces versions viennent de tests tiers (Corbado), pas des notes de version officielles.
-- **Éviction du stockage par le navigateur.** Ne concerne que la PWA sur PC. Demander le stockage persistant ; une modification en attente évincée avant son envoi serait perdue.
-- **Crypto dans le navigateur.** Le format age est standard et rien n'est inventé, mais la bibliothèque `age-encryption` est jeune (version 0.4).
-- **Clé non post-quantique.** Le proto utilise une clé X25519, lisible par toutes les versions d'age. La clé hybride post-quantique exige age 1.3 ou plus ; y passer demande de rechiffrer le coffre.
-- **Confiance dans le JavaScript servi.** Sur PC, la PWA exécute le code que le serveur envoie : un serveur compromis peut voler le mot de passe. L'auto-hébergement réduit ce risque sans l'annuler.
-- **Création du coffre ouverte.** Tant qu'aucun coffre n'existe, le premier venu qui atteint le serveur peut le créer. Créer le coffre avant d'exposer le serveur.
-- **Perte du mot de passe = perte des données.** Prévoir une clé de secours à imprimer.
-- **Maintenance.** Un outil maison n'a qu'un mainteneur ; l'export en fichiers Markdown en clair permet d'en sortir.
+- **No history.** Choosing "keep my version" or "keep the server version" in a conflict destroys the other version. The only safety net is the backup of the server folder; schedule it.
+- **More frequent conflicts if the application stays open.** The cache is only refreshed on opening: a tab left open for several days on the PC edits an outdated version. The conflict is detected and nothing is lost, but it has to be resolved by hand.
+- **Two shells to maintain.** The code is shared, but storage, biometrics and distribution (an APK to install and update by hand) differ.
+- **Biometrics on PC.** Windows Hello: only from the February 2026 update of Windows 11 24H2/25H2 onwards. Linux: no platform authenticator, hence password or USB key. These versions come from third-party tests (Corbado), not from official release notes.
+- **Storage eviction by the browser.** Only concerns the PWA on PC. Request persistent storage; a pending change evicted before being sent would be lost.
+- **Crypto in the browser.** The age format is standard and nothing is invented, but the `age-encryption` library is young (version 0.4).
+- **Key not post-quantum.** The prototype uses an X25519 key, readable by every version of age. The post-quantum hybrid key requires age 1.3 or later; switching to it means re-encrypting the vault.
+- **Trust in the served JavaScript.** On PC, the PWA runs the code the server sends: a compromised server can steal the password. Self-hosting reduces this risk without eliminating it.
+- **Open vault creation.** As long as no vault exists, the first person to reach the server can create it. Create the vault before exposing the server.
+- **Lost password = lost data.** Plan for a printable recovery key.
+- **Maintenance.** A home-made tool has a single maintainer; exporting to plaintext Markdown files provides a way out.
 
-## Recommandation
+## Recommendation
 
-Tester d'abord Standard Notes auto-hébergé et MintNotes (voir `comparatif.md`). Si aucun ne convient, le MVP est faisable ; commencer par le format du coffre et la synchro, qui se testent sans interface.
+First try self-hosted Standard Notes and MintNotes (see `comparison.md`). If neither is suitable, the MVP is feasible; start with the vault format and sync, which can be tested without an interface.
 
 ## Sources
 
-- [WebAuthn PRF : état du support (Corbado)](https://www.corbado.com/blog/passkeys-prf-webauthn)
-- [Support par gestionnaire d'identifiants (Corbado)](https://www.corbado.com/blog/webauthn-l3-credential-manager-support)
-- [Guide PRF pour développeurs (Yubico)](https://developers.yubico.com/WebAuthn/Concepts/PRF_Extension/Developers_Guide_to_PRF.html)
-- [Suivi PRF dans Firefox](https://bugzilla.mozilla.org/show_bug.cgi?id=1863819)
+- [WebAuthn PRF: state of support (Corbado)](https://www.corbado.com/blog/passkeys-prf-webauthn)
+- [Support by credential manager (Corbado)](https://www.corbado.com/blog/webauthn-l3-credential-manager-support)
+- [PRF guide for developers (Yubico)](https://developers.yubico.com/WebAuthn/Concepts/PRF_Extension/Developers_Guide_to_PRF.html)
+- [PRF tracking in Firefox](https://bugzilla.mozilla.org/show_bug.cgi?id=1863819)

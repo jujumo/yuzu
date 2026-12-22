@@ -8,11 +8,11 @@
   interface Props {
     run: (command: commands.Command) => void
     onimage: (file: File) => void
-    /** Notes vers lesquelles on peut faire un lien. */
+    /** Notes that can be linked to. */
     notes: { id: string; title: string }[]
     layout: Layout
     onlayout: (layout: Layout) => void
-    /** Écran étroit : pas de vue côte à côte. */
+    /** Narrow screen: no side-by-side view. */
     narrow: boolean
   }
   let { run, onimage, notes, layout, onlayout, narrow }: Props = $props()
@@ -60,17 +60,17 @@
   </button>
 {/snippet}
 
-<div class="toolbar" role="toolbar" aria-label="Mise en forme">
-  {@render tool('Gras (Ctrl+B)', commands.bold, '<b>G</b>', false)}
-  {@render tool('Italique (Ctrl+I)', commands.italic, '<i>I</i>', false)}
-  {@render tool('Lien (Ctrl+K)', commands.link, ICONS.link)}
+<div class="toolbar" role="toolbar" aria-label="Formatting">
+  {@render tool('Bold (Ctrl+B)', commands.bold, '<b>B</b>', false)}
+  {@render tool('Italic (Ctrl+I)', commands.italic, '<i>I</i>', false)}
+  {@render tool('Link (Ctrl+K)', commands.link, ICONS.link)}
   <span class="anchor">
-    <button class="tool" title="Lien vers une note" aria-label="Lien vers une note" aria-expanded={picking} disabled={!editing} onclick={() => (picking = !picking)}>
+    <button class="tool" title="Link to a note" aria-label="Link to a note" aria-expanded={picking} disabled={!editing} onclick={() => (picking = !picking)}>
       <svg viewBox="0 0 16 16" aria-hidden="true">{@html ICONS.note}</svg>
     </button>
     {#if picking}
       <div class="picker">
-        <input placeholder="Chercher une note…" bind:value={filter} bind:this={filterInput}
+        <input placeholder="Find a note…" bind:value={filter} bind:this={filterInput}
           onkeydown={(e) => {
             if (e.key === 'Escape') picking = false
             if (e.key === 'Enter' && matches.length) pick(matches[0])
@@ -79,32 +79,32 @@
           {#each matches as note (note.id)}
             <li><button onclick={() => pick(note)}>{note.title}</button></li>
           {:else}
-            <li class="muted">Aucune note.</li>
+            <li class="muted">No notes.</li>
           {/each}
         </ul>
       </div>
     {/if}
   </span>
   {@render tool('Code', commands.code, ICONS.code)}
-  <button class="tool" title="Insérer une image" aria-label="Insérer une image" disabled={!editing} onclick={() => fileInput.click()}>
+  <button class="tool" title="Insert an image" aria-label="Insert an image" disabled={!editing} onclick={() => fileInput.click()}>
     <svg viewBox="0 0 16 16" aria-hidden="true">{@html ICONS.image}</svg>
   </button>
   <input type="file" accept="image/*" multiple hidden bind:this={fileInput} onchange={files} />
   <span class="separator"></span>
-  {@render tool('Liste à puces', commands.bulletList, ICONS.bullets)}
-  {@render tool('Liste numérotée', commands.numberedList, ICONS.numbers)}
-  {@render tool('Cases à cocher', commands.checkList, ICONS.checks)}
-  {@render tool('Titre', commands.heading, '<b>H</b>', false)}
-  {@render tool('Ligne horizontale', commands.horizontalRule, ICONS.rule)}
-  {@render tool('Tableau', commands.table, ICONS.table)}
-  {@render tool('Date et heure', commands.dateTime(), ICONS.clock)}
+  {@render tool('Bulleted list', commands.bulletList, ICONS.bullets)}
+  {@render tool('Numbered list', commands.numberedList, ICONS.numbers)}
+  {@render tool('Checkboxes', commands.checkList, ICONS.checks)}
+  {@render tool('Heading', commands.heading, '<b>H</b>', false)}
+  {@render tool('Horizontal rule', commands.horizontalRule, ICONS.rule)}
+  {@render tool('Table', commands.table, ICONS.table)}
+  {@render tool('Date and time', commands.dateTime(), ICONS.clock)}
 
-  <span class="layouts" role="group" aria-label="Affichage">
-    <button class={[layout === 'editor' && 'on']} aria-pressed={layout === 'editor'} onclick={() => onlayout('editor')}>Éditeur</button>
+  <span class="layouts" role="group" aria-label="View">
+    <button class={[layout === 'editor' && 'on']} aria-pressed={layout === 'editor'} onclick={() => onlayout('editor')}>Editor</button>
     {#if !narrow}
-      <button class={[layout === 'split' && 'on']} aria-pressed={layout === 'split'} onclick={() => onlayout('split')}>Côte à côte</button>
+      <button class={[layout === 'split' && 'on']} aria-pressed={layout === 'split'} onclick={() => onlayout('split')}>Side by side</button>
     {/if}
-    <button class={[layout === 'preview' && 'on']} aria-pressed={layout === 'preview'} onclick={() => onlayout('preview')}>Aperçu</button>
+    <button class={[layout === 'preview' && 'on']} aria-pressed={layout === 'preview'} onclick={() => onlayout('preview')}>Preview</button>
   </span>
 </div>
 

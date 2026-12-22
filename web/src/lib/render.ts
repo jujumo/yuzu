@@ -1,15 +1,15 @@
-// Rendu d'une note en HTML : markdown-it, puis DOMPurify côté navigateur.
+// Renders a note to HTML: markdown-it, then DOMPurify in the browser.
 
 import DOMPurify from 'dompurify'
 import MarkdownIt from 'markdown-it'
 import { bodyOf } from './notes'
 
-/** Préfixe des liens vers une autre note : `[Titre](:/id)`, comme Joplin. */
+/** Prefix of links to another note: `[Title](:/id)`, like Joplin. */
 export const NOTE_LINK = ':/'
 
 const md = new MarkdownIt({ linkify: true, breaks: true })
 
-// Les liens externes s'ouvrent dans un nouvel onglet.
+// External links open in a new tab.
 const defaultLinkOpen = md.renderer.rules.link_open
 md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
   const token = tokens[idx]
@@ -20,7 +20,7 @@ md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
   return defaultLinkOpen ? defaultLinkOpen(tokens, idx, options, env, self) : self.renderToken(tokens, idx, options)
 }
 
-// Cases à cocher : `- [ ] à faire` et `- [x] fait`.
+// Checkboxes: `- [ ] to do` and `- [x] done`.
 md.core.ruler.after('inline', 'task-lists', (state) => {
   const tokens = state.tokens
   for (let i = 2; i < tokens.length; i++) {
@@ -37,7 +37,7 @@ md.core.ruler.after('inline', 'task-lists', (state) => {
   }
 })
 
-/** HTML non assaini : à ne jamais injecter tel quel dans la page. */
+/** Unsanitized HTML: never inject it into the page as is. */
 export function renderMarkdown(text: string): string {
   return md.render(bodyOf(text))
 }

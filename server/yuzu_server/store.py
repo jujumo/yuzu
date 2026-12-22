@@ -1,7 +1,7 @@
-"""Dépôt de fichiers chiffrés : un fichier par note, sans base de données.
+"""Encrypted file store: one file per note, no database.
 
-La version d'un fichier est l'empreinte SHA-256 de son contenu. Le serveur ne
-sait rien déchiffrer.
+A file's version is the SHA-256 hash of its content. The server cannot decrypt
+anything.
 """
 import hashlib
 import json
@@ -22,15 +22,15 @@ ANY = '*'
 
 
 class Conflict(Exception):
-    """La version de base de l'écriture n'est pas la version courante."""
+    """The base version of the write is not the current version."""
 
     def __init__(self, current: Optional[str]):
-        super().__init__(f'version courante : {current}')
+        super().__init__(f'current version: {current}')
         self.current = current
 
 
 class PreconditionRequired(Exception):
-    """L'écriture n'indique pas sur quelle version elle est basée."""
+    """The write does not say which version it is based on."""
 
 
 def version_of(data: bytes) -> str:
@@ -42,11 +42,11 @@ class FileStore:
         self.root = Path(root)
         self.notes = self.root / 'notes'
         self.notes.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.Lock()  # applique les écritures dans l'ordre d'arrivée
+        self._lock = threading.Lock()  # applies writes in order of arrival
 
     def _note_path(self, note_id: str) -> Path:
         if not ID_PATTERN.match(note_id):
-            raise ValueError(f'identifiant invalide : {note_id!r}')
+            raise ValueError(f'invalid id: {note_id!r}')
         return self.notes / f'{note_id}{NOTE_SUFFIX}'
 
     @staticmethod
@@ -79,7 +79,7 @@ class FileStore:
                 raise PreconditionRequired()
             self._write_atomic(path, data)
         version = version_of(data)
-        logger.info('écrit %s (version %s)', path.name, version[:12])
+        logger.info('wrote %s (version %s)', path.name, version[:12])
         return version
 
     # notes
@@ -100,7 +100,7 @@ class FileStore:
         return self._conditional_write(self._note_path(note_id), data, if_match, if_none_match)
 
     def delete(self, note_id: str, if_match: Optional[str]) -> bool:
-        """Supprime la note. Renvoie False si elle n'existait déjà plus."""
+        """Delete the note. Return False if it was already gone."""
         path = self._note_path(note_id)
         if if_match is None:
             raise PreconditionRequired()
@@ -111,24 +111,24 @@ class FileStore:
             if version_of(current) != if_match:
                 raise Conflict(version_of(current))
             path.unlink()
-        logger.info('supprimé %s', path.name)
+        logger.info('deleted %s', path.name)
         return True
 
-    # clé du coffre
+    # vault key
 
     def read_identity(self) -> Optional[bytes]:
         return self._read(self.root / IDENTITY_FILE)
 
     def read_auth(self) -> Optional[dict]:
-        """Sel et empreinte du jeton d'accès, tous deux dérivés du mot de passe par le client."""
+        """Salt and hash of the access token, which the client derives from the password."""
         raw = self._read(self.root / AUTH_FILE)
         return None if raw is None else json.loads(raw)
 
     def create_vault(self, salt: str, token_hash: str, identity: bytes):
-        """Crée le coffre : la clé chiffrée et de quoi vérifier le jeton. Une seule fois."""
+        """Create the vault: the encrypted key and what is needed to verify the token. Only once."""
         with self._lock:
             if self._read(self.root / AUTH_FILE) is not None or self._read(self.root / IDENTITY_FILE) is not None:
                 raise Conflict(None)
             self._write_atomic(self.root / IDENTITY_FILE, identity)
             self._write_atomic(self.root / AUTH_FILE, json.dumps({'salt': salt, 'token_sha256': token_hash}).encode())
-        logger.info('coffre créé')
+        logger.info('vault created')

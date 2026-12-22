@@ -1,6 +1,6 @@
-// Synchronisation client/serveur, telle que décrite dans docs/estimation.md.
-// Le serveur fait référence et refuse toute écriture qui n'est pas basée sur
-// sa version courante ; en cas de conflit, c'est l'utilisateur qui tranche.
+// Client/server synchronization, as described in docs/estimation.md.
+// The server is authoritative and refuses any write that is not based on its
+// current version; when there is a conflict, the user decides.
 
 import { Offline, type Api } from './api'
 import type { Cache } from './cache'
@@ -9,21 +9,21 @@ export type Resolution = 'mine' | 'theirs' | 'both'
 
 export interface ConflictInfo {
   id: string
-  /** Version locale chiffrée ; null si la note a été supprimée localement. */
+  /** Encrypted local version; null if the note was deleted locally. */
   local: Uint8Array | null
-  /** Version du serveur chiffrée ; null si la note a été supprimée sur le serveur. */
+  /** Encrypted server version; null if the note was deleted on the server. */
   remote: Uint8Array | null
 }
 
-/** ok : tout est synchronisé. offline : serveur injoignable, les envois restent en attente.
- *  conflict : au moins un conflit n'a pas été tranché par l'utilisateur. */
+/** ok: everything is synced. offline: server unreachable, changes stay pending.
+ *  conflict: at least one conflict was not resolved by the user. */
 export type Outcome = 'ok' | 'offline' | 'conflict'
 
 export interface SyncOptions {
-  /** Demande à l'utilisateur quoi faire ; null = décider plus tard. */
+  /** Asks the user what to do; null = decide later. */
   resolve(conflict: ConflictInfo): Promise<Resolution | null>
   newId(): string
-  /** Prépare la copie créée par « garder les deux » (par exemple pour changer son titre). */
+  /** Prepares the copy created by "keep both" (for example to change its title). */
   makeCopy?(local: Uint8Array): Promise<Uint8Array>
 }
 
@@ -38,17 +38,17 @@ export class Sync {
     private options: SyncOptions,
   ) {}
 
-  /** À l'ouverture : envoie les modifications en attente, puis met le cache à jour. */
+  /** On opening: sends the pending changes, then updates the cache. */
   open(): Promise<Outcome> {
     return this.run(() => this.refresh())
   }
 
-  /** En fin d'édition : envoie la modification en attente d'une note. */
+  /** At the end of editing: sends a note's pending change. */
   push(id: string): Promise<Outcome> {
     return this.run(() => this.send(id))
   }
 
-  // Une seule synchro à la fois ; un serveur injoignable n'est pas une erreur.
+  // Only one sync at a time; an unreachable server is not an error.
   private run(job: () => Promise<Outcome>): Promise<Outcome> {
     const guarded = async (): Promise<Outcome> => {
       try {
@@ -101,7 +101,7 @@ export class Sync {
     }
 
     const data = await this.cache.read(id)
-    if (!data) throw new Error(`cache incohérent : la note ${id} n'a pas de contenu`)
+    if (!data) throw new Error(`inconsistent cache: note ${id} has no content`)
     const version = await this.api.put(id, data, meta.base)
     if (version === null) return this.conflict(id)
     await this.cache.setMeta(id, { base: version, ...SYNCED })
@@ -119,7 +119,7 @@ export class Sync {
     }
 
     if (!local && !remote) {
-      await takeTheirs() // supprimée des deux côtés : rien à trancher
+      await takeTheirs() // deleted on both sides: nothing to decide
       return 'ok'
     }
 
@@ -137,7 +137,7 @@ export class Sync {
       await takeTheirs()
       return this.send(copyId)
     }
-    // « ma version » : repartir de la version courante du serveur, puis renvoyer
+    // "my version": start from the server's current version, then send again
     await this.cache.setMeta(id, { ...meta, base: remote?.version ?? null })
     return this.send(id)
   }
