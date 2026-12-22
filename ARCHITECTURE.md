@@ -74,7 +74,12 @@ age -d -i key.txt notes/<id>.md.age     # prints the decrypted note
 
 `tools/decrypt.sh` does the same for the whole vault.
 
-The client caches the encrypted files and, for each one, the server version it is based on and a "pending" mark if it was changed locally. The note list and search work by decrypting the cache in memory: with fewer than 100 files, no index is needed. An export produces a folder of plaintext `.md` files.
+The client caches the encrypted files and, for each one :
+
+- the server version it is based on and
+- a "pending" mark if it was changed locally.
+
+The note list and search work by decrypting the cache in memory: with fewer than 100 files, no index is needed. An export produces a folder of plaintext `.md` files.
 
 ### Protocol
 
