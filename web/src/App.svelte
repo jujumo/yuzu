@@ -5,11 +5,13 @@
   import SyncIcon, { type SyncState } from './SyncIcon.svelte'
   import Unlock from './Unlock.svelte'
   import { HttpApi, Offline, Unauthorized } from './lib/api'
-  import { Cache, OpfsBackend } from './lib/cache'
+  import { Cache } from './lib/cache'
   import { pruneImageDefinitions } from './lib/embed'
   import { createVaultKey, deriveToken, newSalt, unlockVaultKey, Vault, WrongPassword } from './lib/crypto'
   import { newId, newNoteText, titleOf, withTitleSuffix } from './lib/notes'
+  import { openBackend, platformFetch } from './lib/platform'
   import { rememberServer, serverUrl } from './lib/server'
+  import { getSetting, setSetting } from './lib/settings'
   import { Sync, type ConflictInfo, type Outcome, type Resolution } from './lib/sync'
 
   interface Note {
@@ -60,8 +62,8 @@
   }
 
   async function unlock(password: string, create: boolean, server: string): Promise<'ok' | 'create'> {
-    const api = new HttpApi(server)
-    const cache = await Cache.open(await OpfsBackend.open())
+    const api = new HttpApi(server, platformFetch)
+    const cache = await Cache.open(await openBackend())
     navigator.storage.persist?.().catch(() => {})
 
     let file: Uint8Array | null
@@ -93,12 +95,12 @@
         await cache.writeVaultKey(file)
       }
       // only now: until here, the cache belongs to the previous server
-      localStorage.setItem(SALT_KEY, salt)
-      rememberServer(server)
+      await setSetting(SALT_KEY, salt)
+      await rememberServer(server)
     } catch (e) {
       if (!(e instanceof Offline)) throw e
       if (server !== serverUrl()) throw new Error(`Server unreachable: ${server}`)
-      const salt = localStorage.getItem(SALT_KEY)
+      const salt = getSetting(SALT_KEY)
       file = await cache.readVaultKey()
       if (!file || !salt) throw new Error('Server unreachable, and no local copy of the vault on this device.')
       api.token = await deriveToken(password, salt)

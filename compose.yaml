@@ -9,3 +9,5 @@ services:
     volumes:
       # The encrypted files live on the host and outlive the container and the image.
       - ./data:/data
+      # The installed applications that the webapp links to (make app-windows); may be empty.
+      - ./app/dist:/downloads:ro

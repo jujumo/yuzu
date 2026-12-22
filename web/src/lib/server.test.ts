@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { normalizeServerUrl, rememberServer, serverUrl } from './server'
+import { appDownloadPath, normalizeServerUrl, rememberServer, serverUrl } from './server'
 
 describe('serverUrl', () => {
   beforeEach(() => {
@@ -45,5 +45,12 @@ describe('normalizeServerUrl', () => {
   it('accepts plain HTTP in debug builds only', () => {
     expect(normalizeServerUrl('http://192.168.1.10:8000', true)).toBe('http://192.168.1.10:8000')
     expect(() => normalizeServerUrl('http://192.168.1.10:8000', false)).toThrow(/https/)
+  })
+})
+
+describe('appDownloadPath', () => {
+  it('offers the build that can call the address the page came from', () => {
+    expect(appDownloadPath('https:')).toBe('/download/yuzu-windows.zip')
+    expect(appDownloadPath('http:')).toBe('/download/yuzu-windows-debug.zip')
   })
 })

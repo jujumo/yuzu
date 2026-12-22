@@ -23,16 +23,22 @@ const etagOf = (response: Response) => (response.headers.get('ETag') ?? '').repl
 
 const toBase64 = (data: Uint8Array) => btoa(Array.from(data, (byte) => String.fromCharCode(byte)).join(''))
 
+/** The part of fetch that HttpApi uses. */
+export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
+
 export class HttpApi implements Api {
   /** Access token, derived from the password (see deriveToken). */
   token = ''
 
-  constructor(private baseUrl = '') {}
+  constructor(
+    private baseUrl = '',
+    private send: Fetch = (url, init) => fetch(url, init),
+  ) {}
 
   private async request(path: string, init: RequestInit = {}): Promise<Response> {
     let response: Response
     try {
-      response = await fetch(this.baseUrl + path, {
+      response = await this.send(this.baseUrl + path, {
         ...init,
         cache: 'no-store',
         headers: { ...init.headers, Authorization: `Bearer ${this.token}` },

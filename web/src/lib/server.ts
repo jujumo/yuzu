@@ -1,6 +1,8 @@
 // Address of the yuzu server. The webapp uses the server it was loaded from; the
 // installed applications (built with VITE_CLIENT=app) ask for it and remember it.
 
+import { getSetting, setSetting } from './settings'
+
 /** Fixed at build time: an application also has a location.origin, but it is not the server. */
 export const IS_APP = import.meta.env.VITE_CLIENT === 'app'
 
@@ -11,11 +13,17 @@ const SERVER_KEY = 'yuzu.server'
 
 /** null: an application whose server address has not been set yet. */
 export function serverUrl(isApp = IS_APP): string | null {
-  return isApp ? localStorage.getItem(SERVER_KEY) : location.origin
+  return isApp ? getSetting(SERVER_KEY) : location.origin
 }
 
-export function rememberServer(url: string, isApp = IS_APP) {
-  if (isApp) localStorage.setItem(SERVER_KEY, url)
+export async function rememberServer(url: string, isApp = IS_APP) {
+  if (isApp) await setSetting(SERVER_KEY, url)
+}
+
+/** Where the webapp's server offers the Windows application, if it has it (make app-windows).
+ *  The application will call the same address as the page: over plain HTTP, only its debug build can. */
+export function appDownloadPath(protocol = location.protocol): string {
+  return protocol === 'http:' ? '/download/yuzu-windows-debug.zip' : '/download/yuzu-windows.zip'
 }
 
 /** Turns what the user typed into an origin such as https://notes.example.org. */
