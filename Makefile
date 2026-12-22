@@ -80,10 +80,18 @@ mingw:
 
 WIN_TARGET = x86_64-pc-windows-gnu
 WIN_RELEASE = app/target/$(WIN_TARGET)/release
-app-windows: WEB_MODE = production
-app-windows: FEATURES = custom-protocol
-app-windows-debug: WEB_MODE = debug
-app-windows-debug: FEATURES = custom-protocol,allow-http
+# The two variants: the webapp is built in WEB_MODE, the shell with FEATURES.
+VARIANTS = windows windows-debug
+WEB_MODE_windows = production
+FEATURES_windows = custom-protocol
+WEB_MODE_windows-debug = debug
+FEATURES_windows-debug = custom-protocol,allow-http
+
+# What each variant is made from: it is built again only when one of these files changes.
+WEB_SOURCES := $(shell find web/src -type f) web/index.html web/package.json web/package-lock.json \
+	web/vite.config.ts web/svelte.config.js web/tsconfig.json
+APP_SOURCES := app/Cargo.toml app/Cargo.lock \
+	$(shell find app/native app/src-tauri -type f -not -path 'app/src-tauri/gen/*')
 
 # Part of up and debug. Both variants: the webapp links to one or the other, depending on
 # whether it is opened in HTTPS or in plain HTTP. Without the tools to build them, the
@@ -95,12 +103,21 @@ apps: app/dist
 		echo "Windows application not built: it needs Rust and MinGW (see the Makefile). The webapp will not link to it."; \
 	fi
 
-app-windows:  ## Build the Windows application, for an HTTPS server; the webapp then links to it
-app-windows-debug:  ## Same, for the webapp served in plain HTTP
-app-windows app-windows-debug: mingw
-	cd web && { [ -d node_modules ] || npm ci; } && npm run build:app -- --mode $(WEB_MODE)
-	cd app && cargo build -p yuzu --release --target $(WIN_TARGET) --features $(FEATURES)
-	@mkdir -p app/dist/$(@:app-%=yuzu-%)
-	@cp $(WIN_RELEASE)/yuzu.exe $(WIN_RELEASE)/WebView2Loader.dll app/dist/$(@:app-%=yuzu-%)/
-	@cd app/dist && rm -f $(@:app-%=yuzu-%).zip && zip -qr $(@:app-%=yuzu-%).zip $(@:app-%=yuzu-%)
-	@echo "built: app/dist/$(@:app-%=yuzu-%).zip, which the webapp links to on its unlock screen"
+app-windows: app/dist/yuzu-windows.zip  ## Build the Windows application, for an HTTPS server; the webapp then links to it
+app-windows-debug: app/dist/yuzu-windows-debug.zip  ## Same, for the webapp served in plain HTTP
+
+# The webapp of each variant, in its own directory: the application embeds it, so one
+# shared by both variants would make each build of one rebuild the other.
+$(VARIANTS:%=web/dist-app-%/index.html): web/dist-app-%/index.html: $(WEB_SOURCES)
+	cd web && { [ -d node_modules ] || npm ci; } && \
+		VITE_CLIENT=app npx vite build --mode $(WEB_MODE_$*) --outDir dist-app-$*
+	@touch $@
+
+# TAURI_CONFIG is merged into tauri.conf.json: it points the shell at its variant's webapp.
+$(VARIANTS:%=app/dist/yuzu-%.zip): app/dist/yuzu-%.zip: web/dist-app-%/index.html $(APP_SOURCES) Makefile | app/dist mingw
+	cd app && TAURI_CONFIG='{"build":{"frontendDist":"../../web/dist-app-$*"}}' \
+		cargo build -p yuzu --release --target $(WIN_TARGET) --features $(FEATURES_$*)
+	@mkdir -p app/dist/yuzu-$*
+	@cp $(WIN_RELEASE)/yuzu.exe $(WIN_RELEASE)/WebView2Loader.dll app/dist/yuzu-$*/
+	@cd app/dist && rm -f yuzu-$*.zip && zip -qr yuzu-$*.zip yuzu-$*
+	@echo "built: $@, which the webapp links to on its unlock screen"
