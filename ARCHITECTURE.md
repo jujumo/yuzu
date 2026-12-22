@@ -339,7 +339,7 @@ The browser downloads the webapp from the server, then runs the shared core. Not
 On the server machine itself, `http://localhost:8000` works with no setting. From another machine, one of:
 
 - **Self-signed HTTPS.** Start the server with `make debug`, install `yuzu-debug-root.crt` on the client (`make rootca`), then open `https://<YUZU_HTTPS_HOST>:8443`. This is the only way that needs neither a cable nor SSH access, hence the one for a phone.
-  - Android: Settings → Security → Encryption & credentials → Install a certificate → CA certificate. Chrome then trusts it.
+  - Android: Settings → Security → Encryption & credentials → Install a certificate → CA certificate. Chrome then trusts it. Firefox ignores it unless "Use third party CA certificates" is enabled in its secret settings (Settings → About Firefox, five taps on the logo). Without the root, Firefox still works after "accept the risk", but the exception must be accepted again each time Caddy renews its certificate, and nothing then proves that the server is the right one.
   - Windows: double-click the file, install it in "Trusted Root Certification Authorities".
   - Linux: Chrome in `chrome://certificate-manager`, Firefox in Settings → Certificates → Authorities.
 - **SSH tunnel.** Run `ssh -N -L 8000:localhost:8000 <server>`, then open `http://localhost:8000`. The browser sees `localhost` and needs no setting, and SSH encrypts everything on the network.
