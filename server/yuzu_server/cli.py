@@ -29,7 +29,7 @@ def serve(data_dir: Path = Path('/data'), static_dir: Optional[Path] = None, hos
     Access is protected by a token that the client derives from the vault password.
 
     Args:
-        data_dir: directory of the encrypted files (identity.age and notes/).
+        data_dir: directory of the encrypted files (vault-key.age and notes/).
         static_dir: directory of the built webapp.
         host: address to listen on.
         port: port to listen on.

@@ -26,7 +26,7 @@ A client is made of a **shared core**, the same TypeScript code everywhere, wrap
 │                                     │            │                              │
 │ Editor + preview                    │            │ ./data                       │
 │      │ ▲              plaintext     │            │  ├─ auth.json                │
-│      ▼ │                            │            │  ├─ identity.age             │
+│      ▼ │                            │            │  ├─ vault-key.age            │
 │ Vault: age encrypt / decrypt        │  HTTP(S)   │  └─ notes/<id>.md.age        │
 │  (vault key in memory only)         │ ◄────────► │                              │
 │      │ ▲              ciphertext    │ ciphertext │                              │
@@ -41,15 +41,26 @@ A client is made of a **shared core**, the same TypeScript code everywhere, wrap
 
 What each side holds:
 
-- **Client**: the password (while typing it), the vault key (in memory, until locking or closing), the notes in plaintext (in memory), and a cache of encrypted files.
-- **Server**: `identity.age` (the vault key, encrypted with the password), one encrypted file per note, and `auth.json` (a salt and the hash of the access token).
-- The server sees how many files there are and how big they are. It sees neither the password, nor the vault key, nor titles, nor content.
+**Client**:
+
+ * the password (while typing it),
+ *  the vault key (in memory, until locking or closing),
+ * the notes in plaintext (in memory),
+ * and a cache of encrypted files.
+
+**Server**:
+
+ * `vault-key.age` (the vault key, encrypted with the password),
+ * one encrypted file per note,
+ * and `auth.json` (a salt and the hash of the access token).
+
+The server sees how many files there are and how big they are. It sees neither the password, nor the vault key, nor titles, nor content.
 
 ### Vault format
 
 - **One encrypted file per note and per attachment**, named with a random identifier. A note's title and tags are in its YAML header, and therefore encrypted with it.
 - **`notes/<id>.md.age`**: each note is encrypted for the vault key, an age X25519 key.
-- **`identity.age`**: the vault key, encrypted with the password (scrypt). A new device only needs this file and the password.
+- **`vault-key.age`**: the vault key, encrypted with the password (scrypt). A new device only needs this file and the password.
 - **File version**: the SHA-256 hash of its encrypted content, computed by the server. Nothing else to store.
 
 No history is kept: the server only holds the latest version of each file.
@@ -57,7 +68,7 @@ No history is kept: the server only holds the latest version of each file.
 **Durability.** The encrypted files are in a host folder mounted into the container: they outlive the server. They can be read without yuzu, using the `age` CLI:
 
 ```
-age -d -o key.txt identity.age          # asks for the password
+age -d -o key.txt vault-key.age         # asks for the password
 age -d -i key.txt notes/<id>.md.age     # prints the decrypted note
 ```
 
@@ -76,10 +87,10 @@ Client                                                   Server
    │                                                        │
    │  token = scrypt(password, salt)                        │
    │                                                        │
-   │  GET /api/identity          [token]                    │
-   │ ◄─────────── identity.age ──────────────────────────── │  compares sha256(token)
+   │  GET /api/vault-key         [token]                    │
+   │ ◄─────────── vault-key.age ─────────────────────────── │  compares sha256(token)
    │                                                        │  with auth.json
-   │  vault key = decrypt(identity.age, password)           │
+   │  vault key = decrypt(vault-key.age, password)          │
    │                                                        │
    │  GET /api/files             [token]                    │
    │ ◄─────────── ids and versions ──────────────────────── │
@@ -196,9 +207,9 @@ User                Client (encrypted cache)                   Server
 
 ### Server
 
-- **Operations.** With a token: list the files with their version, read a file, write a file conditionally (`If-Match`, or `If-None-Match: *` when creating), delete conditionally, read `identity.age`; without a token: read the salt and create the vault (only once).
+- **Operations.** With a token: list the files with their version, read a file, write a file conditionally (`If-Match`, or `If-None-Match: *` when creating), delete conditionally, read `vault-key.age`; without a token: read the salt and create the vault (only once).
 - **Storage.** The data are files in a host folder mounted into the container (bind volume), written atomically (temporary file, then rename) under a lock, which guarantees the order of arrival. Backing up the vault amounts to copying the folder.
-- **Access.** The user only has to remember the password: the client derives an access token from it (scrypt, with a salt specific to the server), and the server only keeps its hash in `auth.json`. This salt is distinct from the one in `identity.age`, so the token reveals nothing about the vault key. Without a valid token, the server only gives out the salt: nothing that allows passwords to be tested offline. It limits attempts to 10 per minute per address.
+- **Access.** The user only has to remember the password: the client derives an access token from it (scrypt, with a salt specific to the server), and the server only keeps its hash in `auth.json`. This salt is distinct from the one in `vault-key.age`, so the token reveals nothing about the vault key. Without a valid token, the server only gives out the salt: nothing that allows passwords to be tested offline. It limits attempts to 10 per minute per address.
 
 ## Deployment configurations
 
@@ -258,7 +269,7 @@ In this configuration a note is protected twice on the network: by the HTTPS tun
 
 ## Security principles
 
-- Password → scrypt → decrypts `identity.age`, which contains the (random) vault key. Changing the password only re-encrypts this file.
+- Password → scrypt → decrypts `vault-key.age`, which contains the (random) vault key. Changing the password only re-encrypts this file.
 - Each note is encrypted for the vault key (X25519, then ChaCha20-Poly1305 with a per-file key).
 - The local cache only contains encrypted data. The vault key only lives in memory and disappears on locking, on closing or after inactivity.
 - Biometrics: on Android, the vault key is encrypted with a Keystore key unlocked by fingerprint; on Windows, with a secret protected by Windows Hello. The webapp has no biometrics. The password remains the fallback.
@@ -360,14 +371,14 @@ The shared core is packaged with Capacitor into an APK. The code runs from the a
 │  · shared core, bundled             │   HTTP(S)     │ yuzu_server │
 │                                     │ ◄────────►    └─────────────┘
 │ Private folder: cache of encrypted  │ /api only  b) ┌───────┐   ┌─────────────┐
-│  files, including identity.age      │               │ Caddy │ ◄►│ yuzu_server │
+│  files, including vault-key.age     │               │ Caddy │ ◄►│ yuzu_server │
 │ Keystore: key unlocked by           │               └───────┘   └─────────────┘
 │  fingerprint                        │
 └─────────────────────────────────────┘
 ```
 
 - **Code.** It is in the APK: the server cannot replace it. Updates come from a new APK.
-- **Offline.** `identity.age` and the notes are in the cache, so the vault opens without the server. Sync runs when the server is reachable again.
+- **Offline.** `vault-key.age` and the notes are in the cache, so the vault opens without the server. Sync runs when the server is reachable again.
 - **Cache.** Stored in the application's private folder, which Android does not evict, unlike a browser's storage.
 - **Configuration a).** Android applications refuse plain HTTP by default. A debug build allows it; the release build only accepts HTTPS.
 - **Configuration b).** Nothing specific: Android trusts Let's Encrypt.
@@ -387,7 +398,7 @@ Same principle as Android: the shared core is bundled in an installed applicatio
 │  · shared core, bundled             │   HTTP(S)     │ yuzu_server │
 │                                     │ ◄────────►    └─────────────┘
 │ App data folder: cache of encrypted │ /api only  b) ┌───────┐   ┌─────────────┐
-│  files, including identity.age      │               │ Caddy │ ◄►│ yuzu_server │
+│  files, including vault-key.age     │               │ Caddy │ ◄►│ yuzu_server │
 │ Windows Hello: biometric unlock     │               └───────┘   └─────────────┘
 └─────────────────────────────────────┘
 ```

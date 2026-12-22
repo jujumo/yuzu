@@ -12,12 +12,14 @@ vault=${1:-data}
 output=${2:-decrypted-notes}
 
 command -v age >/dev/null || { echo "age is not installed: https://age-encryption.org" >&2; exit 1; }
-[ -f "$vault/identity.age" ] || { echo "$vault/identity.age not found" >&2; exit 1; }
+key_file=$vault/vault-key.age
+[ -f "$key_file" ] || key_file=$vault/identity.age  # name used by the first prototype
+[ -f "$key_file" ] || { echo "$vault/vault-key.age not found" >&2; exit 1; }
 
 umask 077
 key=$(mktemp)
 trap 'rm -f "$key"' EXIT
-age -d -o "$key" "$vault/identity.age"
+age -d -o "$key" "$key_file"
 
 mkdir -p "$output"
 for file in "$vault"/notes/*.md.age; do

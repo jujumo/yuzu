@@ -6,7 +6,7 @@
   import { HttpApi, Offline, Unauthorized } from './lib/api'
   import { Cache, OpfsBackend } from './lib/cache'
   import { pruneImageDefinitions } from './lib/embed'
-  import { createIdentity, deriveToken, newSalt, unlockIdentity, Vault, WrongPassword } from './lib/crypto'
+  import { createVaultKey, deriveToken, newSalt, unlockVaultKey, Vault, WrongPassword } from './lib/crypto'
   import { newId, newNoteText, titleOf, withTitleSuffix } from './lib/notes'
   import { Sync, type ConflictInfo, type Outcome, type Resolution } from './lib/sync'
 
@@ -58,32 +58,32 @@
         if (!create) return 'create'
         salt = newSalt()
         api.token = await deriveToken(password, salt)
-        const created = await createIdentity(password)
+        const created = await createVaultKey(password)
         if (!(await api.setup(salt, api.token, created.file))) throw new Error('Another device has just created a vault. Try again.')
         file = created.file
       } else {
         api.token = await deriveToken(password, salt)
         try {
-          file = (await api.getIdentity())?.data ?? null
+          file = (await api.getVaultKey())?.data ?? null
         } catch (e) {
           throw e instanceof Unauthorized ? new WrongPassword('wrong password') : e
         }
-        if (!file) throw new Error('The server no longer has the vault key (identity.age).')
+        if (!file) throw new Error('The server no longer has the vault key (vault-key.age).')
       }
       localStorage.setItem(SALT_KEY, salt)
-      const cached = await cache.readIdentity()
+      const cached = await cache.readVaultKey()
       if (!cached || !sameBytes(cached, file)) {
         await cache.clear() // the cache belonged to another vault
-        await cache.writeIdentity(file)
+        await cache.writeVaultKey(file)
       }
     } catch (e) {
       if (!(e instanceof Offline)) throw e
       const salt = localStorage.getItem(SALT_KEY)
-      file = await cache.readIdentity()
+      file = await cache.readVaultKey()
       if (!file || !salt) throw new Error('Server unreachable, and no local copy of the vault on this device.')
       api.token = await deriveToken(password, salt)
     }
-    identity = await unlockIdentity(file, password)
+    identity = await unlockVaultKey(file, password)
 
     const vault = await Vault.open(identity)
     const sync = new Sync(api, cache, {

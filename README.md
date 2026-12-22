@@ -50,7 +50,7 @@ Browsers only give the webapp access to encryption and to its local storage on a
 
 ### Encrypted files
 
-They are in `./data`, on the host: `identity.age` (the vault key, encrypted with the password), `notes/<id>.md.age`, and `auth.json` (what is needed to verify the access token; not needed for decryption). Removing the container or the image does not touch them; backing up the vault amounts to copying this folder.
+They are in `./data`, on the host: `vault-key.age` (the vault key, encrypted with the password), `notes/<id>.md.age`, and `auth.json` (what is needed to verify the access token; not needed for decryption). Removing the container or the image does not touch them; backing up the vault amounts to copying this folder.
 
 The format is that of [age](https://age-encryption.org). To decrypt everything without yuzu:
 

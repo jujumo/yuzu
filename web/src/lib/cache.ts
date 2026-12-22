@@ -67,7 +67,8 @@ export interface Meta {
 }
 
 const META_FILE = 'meta.json'
-const IDENTITY_FILE = 'identity.age'
+const VAULT_KEY_FILE = 'vault-key.age'
+const LEGACY_VAULT_KEY_FILE = 'identity.age' // name used by the first prototype
 const noteFile = (id: string) => `note-${id}.md.age`
 
 export class Cache {
@@ -115,18 +116,20 @@ export class Cache {
     await this.backend.remove(noteFile(id))
   }
 
-  readIdentity() {
-    return this.backend.read(IDENTITY_FILE)
+  async readVaultKey() {
+    return (await this.backend.read(VAULT_KEY_FILE)) ?? (await this.backend.read(LEGACY_VAULT_KEY_FILE))
   }
 
-  writeIdentity(data: Uint8Array) {
-    return this.backend.write(IDENTITY_FILE, data)
+  async writeVaultKey(data: Uint8Array) {
+    await this.backend.write(VAULT_KEY_FILE, data)
+    await this.backend.remove(LEGACY_VAULT_KEY_FILE)
   }
 
   async clear() {
     for (const id of this.ids()) await this.backend.remove(noteFile(id))
     this.metas.clear()
     await this.backend.remove(META_FILE)
-    await this.backend.remove(IDENTITY_FILE)
+    await this.backend.remove(VAULT_KEY_FILE)
+    await this.backend.remove(LEGACY_VAULT_KEY_FILE)
   }
 }

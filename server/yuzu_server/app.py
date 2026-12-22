@@ -26,7 +26,7 @@ FAILURE_WINDOW = 60.0  # …over this duration, in seconds
 class Setup(BaseModel):
     salt: str = Field(pattern=r'^[0-9a-f]{32}$')
     token: str = Field(pattern=r'^[0-9a-f]{64}$')
-    identity: str = Field(max_length=100_000)  # identity.age in base64
+    vault_key: str = Field(max_length=100_000)  # vault-key.age in base64
 
 
 def _etag(version: str) -> str:
@@ -93,22 +93,22 @@ def create_app(data_dir: Path, static_dir: Optional[Path] = None) -> FastAPI:
     def setup(body: Setup):
         """Create the vault. Open to anyone, but only once: refused as soon as a vault exists."""
         try:
-            identity = base64.b64decode(body.identity, validate=True)
+            vault_key = base64.b64decode(body.vault_key, validate=True)
         except binascii.Error:
-            raise HTTPException(400, 'identity must be base64')
-        if not identity:
-            raise HTTPException(400, 'empty identity')
+            raise HTTPException(400, 'vault_key must be base64')
+        if not vault_key:
+            raise HTTPException(400, 'empty vault_key')
         try:
-            store.create_vault(body.salt, _token_hash(body.token), identity)
+            store.create_vault(body.salt, _token_hash(body.token), vault_key)
         except Conflict:
             raise HTTPException(409, 'a vault already exists')
         return {}
 
     # With a token.
 
-    @app.get('/api/identity', dependencies=auth)
-    def get_identity():
-        return file_response(store.read_identity())
+    @app.get('/api/vault-key', dependencies=auth)
+    def get_vault_key():
+        return file_response(store.read_vault_key())
 
     @app.get('/api/files', dependencies=auth)
     def list_files():

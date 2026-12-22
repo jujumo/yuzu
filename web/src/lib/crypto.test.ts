@@ -1,12 +1,12 @@
 import { expect, it } from 'vitest'
-import { createIdentity, deriveToken, newSalt, unlockIdentity, Vault, WrongPassword } from './crypto'
+import { createVaultKey, deriveToken, newSalt, unlockVaultKey, Vault, WrongPassword } from './crypto'
 import { bodyOf, newId, newNoteText, titleOf, withTitleSuffix } from './notes'
 
 it('encrypts and decrypts with the password-protected key', async () => {
-  const { identity, file } = await createIdentity('correct horse')
+  const { identity, file } = await createVaultKey('correct horse')
   expect(identity).toMatch(/^AGE-SECRET-KEY-1/)
-  expect(await unlockIdentity(file, 'correct horse')).toBe(identity)
-  await expect(unlockIdentity(file, 'wrong')).rejects.toBeInstanceOf(WrongPassword)
+  expect(await unlockVaultKey(file, 'correct horse')).toBe(identity)
+  await expect(unlockVaultKey(file, 'wrong')).rejects.toBeInstanceOf(WrongPassword)
 
   const vault = await Vault.open(identity)
   const encrypted = await vault.encrypt('# Note\n\nstar ★')

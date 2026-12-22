@@ -86,8 +86,8 @@ export class HttpApi implements Api {
     return true
   }
 
-  getIdentity() {
-    return this.getFile('/api/identity')
+  getVaultKey() {
+    return this.getFile('/api/vault-key')
   }
 
   /** Salt used to derive the access token; null if the server has no vault yet. */
@@ -99,11 +99,11 @@ export class HttpApi implements Api {
   }
 
   /** Creates the vault on the server. Returns false if there already is one. */
-  async setup(salt: string, token: string, identity: Uint8Array) {
+  async setup(salt: string, token: string, vaultKey: Uint8Array) {
     const response = await this.request('/api/setup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ salt, token, identity: toBase64(identity) }),
+      body: JSON.stringify({ salt, token, vault_key: toBase64(vaultKey) }),
     })
     if (response.status === 409) return false
     if (!response.ok) HttpApi.fail(response)

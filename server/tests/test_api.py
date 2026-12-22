@@ -10,7 +10,7 @@ TOKEN = 'ab' * 32
 SALT = 'cd' * 16
 AUTH = {'Authorization': f'Bearer {TOKEN}'}
 NOTE = 'abcdef0123456789'
-SETUP = {'salt': SALT, 'token': TOKEN, 'identity': base64.b64encode(b'key').decode()}
+SETUP = {'salt': SALT, 'token': TOKEN, 'vault_key': base64.b64encode(b'key').decode()}
 
 
 @pytest.fixture
@@ -33,28 +33,35 @@ def test_setup_creates_the_vault_once(empty, tmp_path):
     assert empty.get('/api/files', headers=AUTH).status_code == 401  # no vault, no access
     assert empty.post('/api/setup', json=SETUP).status_code == 201
     assert empty.get('/api/auth').json() == {'salt': SALT}
-    assert (tmp_path / 'identity.age').read_bytes() == b'key'
+    assert (tmp_path / 'vault-key.age').read_bytes() == b'key'
     assert TOKEN not in (tmp_path / 'auth.json').read_text()  # only the token's hash is kept
     # a second device cannot overwrite the vault
-    other = {**SETUP, 'token': 'ef' * 32, 'identity': base64.b64encode(b'other').decode()}
+    other = {**SETUP, 'token': 'ef' * 32, 'vault_key': base64.b64encode(b'other').decode()}
     assert empty.post('/api/setup', json=other).status_code == 409
-    assert empty.get('/api/identity', headers=AUTH).content == b'key'
+    assert empty.get('/api/vault-key', headers=AUTH).content == b'key'
 
 
-def test_setup_refuses_an_existing_identity(empty, tmp_path):
+def test_legacy_key_file_is_renamed(tmp_path):
     (tmp_path / 'identity.age').write_bytes(b'previous')
+    create_app(tmp_path)
+    assert not (tmp_path / 'identity.age').exists()
+    assert (tmp_path / 'vault-key.age').read_bytes() == b'previous'
+
+
+def test_setup_refuses_an_existing_vault_key(empty, tmp_path):
+    (tmp_path / 'vault-key.age').write_bytes(b'previous')
     assert empty.post('/api/setup', json=SETUP).status_code == 409
-    assert (tmp_path / 'identity.age').read_bytes() == b'previous'
+    assert (tmp_path / 'vault-key.age').read_bytes() == b'previous'
 
 
-@pytest.mark.parametrize('field,value', [('salt', 'short'), ('token', 'x' * 64), ('identity', '***')])
+@pytest.mark.parametrize('field,value', [('salt', 'short'), ('token', 'x' * 64), ('vault_key', '***')])
 def test_setup_validates_its_input(empty, field, value):
     assert empty.post('/api/setup', json={**SETUP, field: value}).status_code in (400, 422)
 
 
 def test_token_required(client):
     assert client.get('/api/files').status_code == 401
-    assert client.get('/api/identity').status_code == 401
+    assert client.get('/api/vault-key').status_code == 401
     assert client.get('/api/files', headers={'Authorization': 'Bearer wrong'}).status_code == 401
     assert client.get('/api/files', headers=AUTH).status_code == 200
 

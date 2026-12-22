@@ -16,7 +16,8 @@ logger = logging.getLogger(__name__)
 
 ID_PATTERN = re.compile(r'^[a-z0-9]{8,64}$')
 NOTE_SUFFIX = '.md.age'
-IDENTITY_FILE = 'identity.age'
+VAULT_KEY_FILE = 'vault-key.age'
+LEGACY_VAULT_KEY_FILE = 'identity.age'  # name used by the first prototype
 AUTH_FILE = 'auth.json'
 ANY = '*'
 
@@ -43,6 +44,10 @@ class FileStore:
         self.notes = self.root / 'notes'
         self.notes.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()  # applies writes in order of arrival
+        legacy, current = self.root / LEGACY_VAULT_KEY_FILE, self.root / VAULT_KEY_FILE
+        if legacy.exists() and not current.exists():
+            legacy.rename(current)
+            logger.info('renamed %s to %s', legacy.name, current.name)
 
     def _note_path(self, note_id: str) -> Path:
         if not ID_PATTERN.match(note_id):
@@ -116,19 +121,19 @@ class FileStore:
 
     # vault key
 
-    def read_identity(self) -> Optional[bytes]:
-        return self._read(self.root / IDENTITY_FILE)
+    def read_vault_key(self) -> Optional[bytes]:
+        return self._read(self.root / VAULT_KEY_FILE)
 
     def read_auth(self) -> Optional[dict]:
         """Salt and hash of the access token, which the client derives from the password."""
         raw = self._read(self.root / AUTH_FILE)
         return None if raw is None else json.loads(raw)
 
-    def create_vault(self, salt: str, token_hash: str, identity: bytes):
+    def create_vault(self, salt: str, token_hash: str, vault_key: bytes):
         """Create the vault: the encrypted key and what is needed to verify the token. Only once."""
         with self._lock:
-            if self._read(self.root / AUTH_FILE) is not None or self._read(self.root / IDENTITY_FILE) is not None:
+            if self._read(self.root / AUTH_FILE) is not None or self._read(self.root / VAULT_KEY_FILE) is not None:
                 raise Conflict(None)
-            self._write_atomic(self.root / IDENTITY_FILE, identity)
+            self._write_atomic(self.root / VAULT_KEY_FILE, vault_key)
             self._write_atomic(self.root / AUTH_FILE, json.dumps({'salt': salt, 'token_sha256': token_hash}).encode())
         logger.info('vault created')

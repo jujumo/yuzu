@@ -1,6 +1,6 @@
 // Encryption in the age format (https://age-encryption.org), so that the files
 // stay readable without yuzu:
-//   age -d identity.age > key.txt        (asks for the password)
+//   age -d vault-key.age > key.txt        (asks for the password)
 //   age -d -i key.txt notes/<id>.md.age
 
 import { scryptAsync } from '@noble/hashes/scrypt.js'
@@ -17,7 +17,7 @@ export function newSalt(): string {
 }
 
 /** Server access token, derived from the password: the user only has the password to remember.
- *  The salt is specific to the server and distinct from the one in identity.age, so the token
+ *  The salt is specific to the server and distinct from the one in vault-key.age, so the token
  *  reveals nothing about the key that decrypts the vault. The server only keeps its hash. */
 export async function deriveToken(password: string, salt: string): Promise<string> {
   const key = await scryptAsync(new TextEncoder().encode(password.normalize('NFKC')), new TextEncoder().encode(`yuzu-auth:${salt}`), {
@@ -29,8 +29,8 @@ export async function deriveToken(password: string, salt: string): Promise<strin
   return toHex(key)
 }
 
-/** Creates the vault key and the identity.age file, encrypted with the password. */
-export async function createIdentity(password: string): Promise<{ identity: string; file: Uint8Array }> {
+/** Creates the vault key and the vault-key.age file, encrypted with the password. */
+export async function createVaultKey(password: string): Promise<{ identity: string; file: Uint8Array }> {
   // X25519 rather than the default post-quantum hybrid key: readable by every
   // version of age and by its other implementations (rage…).
   const identity = await generateX25519Identity()
@@ -41,8 +41,8 @@ export async function createIdentity(password: string): Promise<{ identity: stri
   return { identity, file: await encrypter.encrypt(text) }
 }
 
-/** Decrypts identity.age with the password and returns the vault key. */
-export async function unlockIdentity(file: Uint8Array, password: string): Promise<string> {
+/** Decrypts vault-key.age with the password and returns the vault key. */
+export async function unlockVaultKey(file: Uint8Array, password: string): Promise<string> {
   const decrypter = new Decrypter()
   decrypter.addPassphrase(password)
   let text: string
@@ -52,7 +52,7 @@ export async function unlockIdentity(file: Uint8Array, password: string): Promis
     throw new WrongPassword('wrong password')
   }
   const identity = text.split('\n').find((line) => line.startsWith(SECRET_PREFIX))
-  if (!identity) throw new Error('identity.age does not contain an age key')
+  if (!identity) throw new Error('vault-key.age does not contain an age key')
   return identity.trim()
 }
 
