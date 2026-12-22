@@ -1,0 +1,214 @@
+//! HTTP client for the yuzu server.
+//!
+//! The application's pages do not come from the server, so the webview is not
+//! allowed to call it (CORS). The requests go through here instead.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use percent_encoding::percent_decode_str;
+use serde::{Deserialize, Serialize};
+
+pub use reqwest::Client;
+
+/// A request, as the webview describes it. The body travels next to it.
+#[derive(Deserialize)]
+pub struct Request {
+    pub method: String,
+    pub url: String,
+    #[serde(default)]
+    pub headers: BTreeMap<String, String>,
+}
+
+#[derive(Serialize)]
+struct ResponseHead {
+    status: u16,
+    headers: BTreeMap<String, String>,
+}
+
+/// Which addresses the application may call.
+#[derive(Clone, Copy)]
+pub struct Policy {
+    pub allow_http: bool,
+}
+
+impl Policy {
+    /// Plain HTTP is for debug builds only (see ARCHITECTURE.md).
+    pub fn of_this_build() -> Self {
+        Self { allow_http: cfg!(debug_assertions) || cfg!(feature = "allow-http") }
+    }
+
+    fn check(&self, url: &reqwest::Url) -> Result<(), String> {
+        match url.scheme() {
+            "https" => {}
+            "http" if self.allow_http => {}
+            "http" => return Err("plain HTTP is not allowed in this build".into()),
+            other => return Err(format!("unsupported address: {other}://")),
+        }
+        if !url.path().starts_with("/api/") {
+            return Err("only the yuzu API can be called".into());
+        }
+        Ok(())
+    }
+}
+
+/// Certificates are checked against the authorities the system trusts.
+pub fn client() -> Result<Client, String> {
+    Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(120))
+        .redirect(reqwest::redirect::Policy::none()) // the token goes to the address typed, nowhere else
+        .build()
+        .map_err(|error| error.to_string())
+}
+
+/// Reads a request passed as percent-encoded JSON (what fits in an HTTP header).
+pub fn parse_request(encoded: &str) -> Result<Request, String> {
+    let json = percent_decode_str(encoded).decode_utf8().map_err(|error| error.to_string())?;
+    serde_json::from_str(&json).map_err(|error| error.to_string())
+}
+
+/// Sends the request and returns the framed response (see `frame`).
+/// An error means the server could not be reached.
+pub async fn send(client: &Client, policy: Policy, request: Request, body: Vec<u8>) -> Result<Vec<u8>, String> {
+    let url = reqwest::Url::parse(&request.url).map_err(|error| error.to_string())?;
+    policy.check(&url)?;
+    let method = reqwest::Method::from_bytes(request.method.as_bytes()).map_err(|error| error.to_string())?;
+
+    let mut builder = client.request(method, url);
+    for (name, value) in &request.headers {
+        builder = builder.header(name, value);
+    }
+    if !body.is_empty() {
+        builder = builder.body(body);
+    }
+    let response = builder.send().await.map_err(|error| error.to_string())?;
+
+    let head = ResponseHead {
+        status: response.status().as_u16(),
+        headers: response
+            .headers()
+            .iter()
+            .filter_map(|(name, value)| Some((name.to_string(), value.to_str().ok()?.to_string())))
+            .collect(),
+    };
+    let body = response.bytes().await.map_err(|error| error.to_string())?;
+    Ok(frame(&head, &body))
+}
+
+/// One buffer for the whole response: the length of the head (4 bytes, little
+/// endian), the head as JSON (status and headers), then the body.
+fn frame(head: &ResponseHead, body: &[u8]) -> Vec<u8> {
+    let head = serde_json::to_vec(head).expect("a status and strings always serialize");
+    let mut framed = Vec::with_capacity(4 + head.len() + body.len());
+    framed.extend_from_slice(&(head.len() as u32).to_le_bytes());
+    framed.extend_from_slice(&head);
+    framed.extend_from_slice(body);
+    framed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    const HTTP_OK: Policy = Policy { allow_http: true };
+
+    fn request(method: &str, url: String) -> Request {
+        Request { method: method.into(), url, headers: BTreeMap::new() }
+    }
+
+    fn unframe(framed: &[u8]) -> (serde_json::Value, &[u8]) {
+        let length = u32::from_le_bytes(framed[..4].try_into().unwrap()) as usize;
+        (serde_json::from_slice(&framed[4..4 + length]).unwrap(), &framed[4 + length..])
+    }
+
+    /// A server that answers one request with `response` and returns what it received.
+    async fn serve_once(response: &'static str) -> (String, tokio::task::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let received = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut text = String::new();
+            let mut buffer = [0u8; 4096];
+            // the test requests are short: headers, then a body announced by Content-Length
+            loop {
+                let count = socket.read(&mut buffer).await.unwrap();
+                text.push_str(&String::from_utf8_lossy(&buffer[..count]));
+                if let Some(end) = text.find("\r\n\r\n") {
+                    let length = text
+                        .lines()
+                        .find_map(|line| line.to_ascii_lowercase().strip_prefix("content-length: ")?.parse::<usize>().ok())
+                        .unwrap_or(0);
+                    if text.len() >= end + 4 + length {
+                        break;
+                    }
+                }
+            }
+            socket.write_all(response.as_bytes()).await.unwrap();
+            text
+        });
+        (address, received)
+    }
+
+    #[tokio::test]
+    async fn sends_method_headers_and_body_and_frames_the_response() {
+        let (address, received) =
+            serve_once("HTTP/1.1 200 OK\r\nETag: \"v2\"\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello").await;
+        let mut put = request("PUT", format!("{address}/api/files/abc"));
+        put.headers.insert("If-Match".into(), "\"v1\"".into());
+        put.headers.insert("Authorization".into(), "Bearer token".into());
+
+        let framed = send(&client().unwrap(), HTTP_OK, put, b"cipher".to_vec()).await.unwrap();
+        let (head, body) = unframe(&framed);
+        assert_eq!(head["status"], 200);
+        assert_eq!(head["headers"]["etag"], "\"v2\"");
+        assert_eq!(body, b"hello");
+
+        let received = received.await.unwrap().to_ascii_lowercase();
+        assert!(received.starts_with("put /api/files/abc http/1.1"));
+        assert!(received.contains("if-match: \"v1\""));
+        assert!(received.contains("authorization: bearer token"));
+        assert!(received.ends_with("cipher"));
+    }
+
+    #[tokio::test]
+    async fn a_conflict_is_a_response_not_an_error() {
+        let (address, _received) = serve_once("HTTP/1.1 412 Precondition Failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+        let framed = send(&client().unwrap(), HTTP_OK, request("DELETE", format!("{address}/api/files/abc")), vec![]).await.unwrap();
+        let (head, body) = unframe(&framed);
+        assert_eq!(head["status"], 412);
+        assert!(body.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_server_is_an_error() {
+        // a port that was just free: nothing listens on it
+        let port = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
+        let result = send(&client().unwrap(), HTTP_OK, request("GET", format!("http://127.0.0.1:{port}/api/auth")), vec![]).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn refuses_what_the_policy_forbids() {
+        let https_only = Policy { allow_http: false };
+        let client = client().unwrap();
+        for (policy, url) in [
+            (https_only, "http://example.org/api/auth"),
+            (HTTP_OK, "file:///api/auth"),
+            (HTTP_OK, "http://example.org/other"),
+            (HTTP_OK, "not an address"),
+        ] {
+            assert!(send(&client, policy, request("GET", url.into()), vec![]).await.is_err(), "{url} was accepted");
+        }
+    }
+
+    #[test]
+    fn parses_a_percent_encoded_request() {
+        let request = parse_request("%7B%22method%22%3A%22GET%22%2C%22url%22%3A%22https%3A%2F%2Fn.example%2Fapi%2Fauth%22%7D").unwrap();
+        assert_eq!(request.method, "GET");
+        assert_eq!(request.url, "https://n.example/api/auth");
+        assert!(request.headers.is_empty());
+    }
+}

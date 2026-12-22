@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { IS_APP, normalizeServerUrl, serverUrl } from './lib/server'
+  import { appDownloadPath, IS_APP, normalizeServerUrl, serverUrl } from './lib/server'
 
   interface Props {
     /** Returns 'create' if the server has no vault yet: the password must then be confirmed. */
@@ -15,6 +15,18 @@
   let creating = $state(false)
   let busy = $state(false)
   let error = $state('')
+
+  // Webapp only: link to the Windows application, if this server has it.
+  let download = $state<string | null>(null)
+  if (!IS_APP) {
+    const path = appDownloadPath()
+    fetch(path, { method: 'HEAD' })
+      .then((response) => {
+        // a development server answers any address with the webapp's page
+        if (response.ok && response.headers.get('Content-Type')?.includes('zip')) download = path
+      })
+      .catch(() => {})
+  }
 
   /** "Create the vault" was the answer of the previous address. */
   function addressChanged() {
@@ -93,6 +105,9 @@
   <button class="primary" disabled={busy}>
     {busy ? 'Unlocking…' : creating ? 'Create the vault' : 'Unlock'}
   </button>
+  {#if download}
+    <p class="muted">Works offline: <a href={download} download>Windows application</a></p>
+  {/if}
 </form>
 
 <style>

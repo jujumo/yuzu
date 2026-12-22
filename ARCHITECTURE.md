@@ -4,7 +4,7 @@ Yuzu is a vault of Markdown notes encrypted on the client. This document first d
 
 For the reasons behind these choices, the technologies, the cost estimate and the risks, see [docs/estimation.md](docs/estimation.md).
 
-Status: the server and the webapp exist as a prototype. The Android and Windows clients are planned. In production this repository only serves plain HTTP: HTTPS comes from a reverse proxy deployed separately. For debugging on the local network, `make debug` adds HTTPS with a self-signed authority.
+Status: the server, the webapp and the Windows client exist as a prototype. The Android client is planned. In production this repository only serves plain HTTP: HTTPS comes from a reverse proxy deployed separately. For debugging on the local network, `make debug` adds HTTPS with a self-signed authority.
 
 ## Common architecture
 
@@ -308,7 +308,7 @@ In this configuration a note is protected twice on the network: by the HTTPS tun
 - **Cache location**
   - Webapp: the browser's private storage (OPFS).
   - Android: the application's private folder.
-  - Windows: the application's data folder.
+  - Windows: the application's data folder (`%LOCALAPPDATA%\yuzu.notes\vault`).
 - **Server address**
   - Webapp: the address the page was loaded from, shown on the unlock screen.
   - Android, Windows: typed on the unlock screen at first launch, then remembered once the vault is unlocked; "Change" replaces it. If the new server has another vault, the application asks before discarding changes that were never synced.
@@ -411,24 +411,37 @@ The shared core is packaged with Capacitor into an APK. The code runs from the a
 
 ## Windows client
 
-Status: planned. The shell is not chosen yet (Tauri or Electron are the candidates).
+Status: prototype, without biometrics and without an installer. It has been built, not yet tried on a PC.
 
-Same principle as Android: the shared core is bundled in an installed application.
+Same principle as Android: the shared core is bundled in an installed application. The shell is [Tauri](https://tauri.app): the shared core runs in the webview that Windows provides (WebView2), next to a small Rust program that does what a webview cannot. The code is in `app/`.
 
 ```
  Windows PC                                         Server machine
 ┌─────────────────────────────────────┐
-│ Yuzu app (installer)                │            a) ┌─────────────┐
-│  · shared core, bundled             │   HTTP(S)     │ yuzu_server │
-│                                     │ ◄────────►    └─────────────┘
-│ App data folder: cache of encrypted │ /api only  b) ┌───────┐   ┌─────────────┐
-│  files, including vault-key.age     │               │ proxy │ ◄►│ yuzu_server │
-│ Windows Hello: biometric unlock     │               └───────┘   └─────────────┘
+│ Yuzu app (yuzu.exe)                 │
+│ ┌─────────────────────────────────┐ │
+│ │ Webview: shared core, bundled   │ │
+│ └──────┬───────────────────┬──────┘ │
+│  cache │ files             │ HTTP   │
+│ ┌──────▼───────────────────▼──────┐ │            a) ┌─────────────┐
+│ │ Rust: writes the cache,         │ │   HTTP(S)     │ yuzu_server │
+│ │  sends the requests             │ │ ◄────────►    └─────────────┘
+│ └──────┬──────────────────────────┘ │ /api only  b) ┌───────┐   ┌─────────────┐
+│ App data folder: cache of encrypted │               │ proxy │ ◄►│ yuzu_server │
+│  files, including vault-key.age     │               └───────┘   └─────────────┘
+│ Windows Hello: biometric unlock     │
+│  (not done yet)                     │
 └─────────────────────────────────────┘
 ```
 
+- **Build.** `make app-windows` cross-compiles the application from Linux into `app/dist/yuzu-windows`: `yuzu.exe` and `WebView2Loader.dll`, to copy together. `make app-windows-debug` builds the variant that accepts plain HTTP. WebView2 is part of Windows 11 and of an up-to-date Windows 10.
+- **Download.** Both targets also produce a zip in `app/dist`, which the server serves under `/download`. When it is there, the webapp's unlock screen links to it: the plain HTTP build if the page came over plain HTTP, the other one otherwise. An application downloaded this way is only as trustworthy as the server it came from; once installed, the server can no longer replace it.
+- **Cache.** The webview never touches the disk: it hands each encrypted file to the Rust side (`app/native/src/store.rs`), which writes it to a temporary file, flushes it to the disk, then renames it over the previous version. After a crash or a power cut a file holds its previous content or the new one, never a part of it. The server address and the token's salt are stored the same way, in `settings.json`. Windows does not evict this folder; uninstalling by hand, or losing the PC, loses the changes that were not synced yet.
+- **Requests from another origin.** The application's pages do not come from the server, so the webview may not call it. The requests are sent by the Rust side instead (`app/native/src/http.rs`), which only accepts the `/api/` paths, over HTTPS unless the build is a debug one. The server needs no change.
+- **Certificates.** They are checked against the authorities Windows trusts: with `make debug`, install Caddy's root certificate in "Trusted Root Certification Authorities", as for the webapp.
+
 - **Code, offline, cache.** As on Android: code in the application, vault usable without the server, cache in the application's data folder.
 - **Configurations a) and b).** As on Android: plain HTTP in debug builds only, nothing specific over HTTPS.
-- **Biometrics.** Windows Hello protects a secret that decrypts the vault key. The exact mechanism depends on the shell chosen. The password remains the fallback.
-- **Open points.** The choice of shell, and the same question as on Android about requests from another origin.
-- **Linux.** Not planned as a native client: Linux uses the webapp, without offline mode. The Windows shell could be built for Linux later.
+- **Biometrics.** Not done yet. Windows Hello will protect a secret that decrypts the vault key. The password remains the fallback.
+- **Open points.** An installer, biometrics, and a draft saved while typing.
+- **Linux.** Not planned as a native client: Linux uses the webapp, without offline mode. The same shell can be built for Linux later.

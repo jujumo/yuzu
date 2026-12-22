@@ -22,8 +22,8 @@ def setup_logging(verbose: str = 'info', log_file: Optional[Path] = None):
                             handlers=[RichHandler(rich_tracebacks=True)])
 
 
-def serve(data_dir: Path = Path('/data'), static_dir: Optional[Path] = None, host: str = '0.0.0.0',
-          port: int = 8000, verbose: Level = 'info', log_file: Optional[Path] = None):
+def serve(data_dir: Path = Path('/data'), static_dir: Optional[Path] = None, downloads_dir: Optional[Path] = None,
+          host: str = '0.0.0.0', port: int = 8000, verbose: Level = 'info', log_file: Optional[Path] = None):
     """Serve the encrypted file store, and the webapp if static_dir is given.
 
     Access is protected by a token that the client derives from the vault password.
@@ -31,6 +31,7 @@ def serve(data_dir: Path = Path('/data'), static_dir: Optional[Path] = None, hos
     Args:
         data_dir: directory of the encrypted files (vault-key.age and notes/).
         static_dir: directory of the built webapp.
+        downloads_dir: directory of the installed applications that the webapp links to (served under /download).
         host: address to listen on.
         port: port to listen on.
         verbose: log level.
@@ -38,7 +39,7 @@ def serve(data_dir: Path = Path('/data'), static_dir: Optional[Path] = None, hos
     """
     setup_logging(verbose, log_file)
     logger.info('encrypted files in %s', data_dir)
-    app = create_app(data_dir, static_dir)
+    app = create_app(data_dir, static_dir, downloads_dir)
     uvicorn.run(app, host=host, port=port, log_config=None)
 
 

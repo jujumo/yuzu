@@ -1,0 +1,17 @@
+[package]
+name = "yuzu_native"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+# Accept a server in plain HTTP: for debugging on the local network only.
+allow-http = []
+
+[dependencies]
+percent-encoding = "2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros", "net", "io-util"] }

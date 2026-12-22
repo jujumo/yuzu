@@ -1,0 +1,17 @@
+[package]
+name = "yuzu"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+# Serve the bundled webapp instead of a development server: always on for a real build.
+custom-protocol = ["tauri/custom-protocol"]
+# Accept a server in plain HTTP: for debugging on the local network only.
+allow-http = ["yuzu_native/allow-http"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+yuzu_native = { path = "../native" }

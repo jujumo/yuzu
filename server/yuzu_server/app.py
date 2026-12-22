@@ -41,7 +41,7 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_app(data_dir: Path, static_dir: Optional[Path] = None) -> FastAPI:
+def create_app(data_dir: Path, static_dir: Optional[Path] = None, downloads_dir: Optional[Path] = None) -> FastAPI:
     store = FileStore(data_dir)
     app = FastAPI(title='yuzu', docs_url=None, redoc_url=None, openapi_url=None)
     failures: dict[str, deque] = defaultdict(deque)
@@ -147,6 +147,9 @@ def create_app(data_dir: Path, static_dir: Optional[Path] = None) -> FastAPI:
             raise HTTPException(404, 'file not found')
         return Response(status_code=204)
 
+    # The installed applications, for the webapp to offer them. Nothing secret: no token.
+    if downloads_dir is not None:
+        app.mount('/download', StaticFiles(directory=downloads_dir), name='downloads')
     if static_dir is not None:
         app.mount('/', StaticFiles(directory=static_dir, html=True), name='webapp')
     return app

@@ -27,7 +27,7 @@ File-by-file encryption (the approach of Cryptomator or gocryptfs) gives the sam
 | Crypto | age format (X25519, scrypt, ChaCha20-Poly1305) via `age-encryption` | BSD-3-Clause |
 | Webapp local storage | OPFS (Origin Private File System) | W3C standard |
 | Android shell | Capacitor, Filesystem plugin | MIT |
-| Windows shell | To be chosen: Tauri or Electron | MIT / Apache-2.0 |
+| Windows shell | Tauri 2 (WebView2 + Rust) | MIT / Apache-2.0 |
 | Biometrics | Android: Keystore + BiometricPrompt; Windows: Windows Hello (mechanism depends on the shell; WebAuthn PRF is a candidate) | AOSP / W3C standard |
 | Server | Python, FastAPI, file system | MIT |
 | Tests | Vitest, Playwright, pytest | MIT / Apache-2.0 |
@@ -75,7 +75,7 @@ Compared with the previous version (45 to 74 days): sync without history or auto
 - **More frequent conflicts if the application stays open.** The cache is only refreshed on opening: a tab left open for several days on the PC edits an outdated version. The conflict is detected and nothing is lost, but it has to be resolved by hand.
 - **Three shells to maintain.** The code is shared, but storage, biometrics and distribution (an APK and a Windows installer to install and update by hand) differ.
 - **Biometrics on Windows.** The mechanism depends on the shell, which is not chosen. If it is WebAuthn PRF: Windows Hello supports it only from the February 2026 update of Windows 11 24H2/25H2 onwards, according to third-party tests (Corbado), not official release notes. Linux uses the webapp: password only.
-- **Windows shell not chosen.** The 3 – 5 days for the Windows client assume it is as simple to wrap as Android with Capacitor; this has not been tried.
+- **Windows client not tried on a PC.** The shell is Tauri and a prototype builds, but it has not been run on Windows yet; an installer and biometrics remain.
 - **Storage eviction by the browser.** Only concerns the webapp. Request persistent storage; a pending change evicted before being sent would be lost.
 - **Crypto in the browser.** The age format is standard and nothing is invented, but the `age-encryption` library is young (version 0.4).
 - **Key not post-quantum.** The prototype uses an X25519 key, readable by every version of age. The post-quantum hybrid key requires age 1.3 or later; switching to it means re-encrypting the vault.

@@ -9,3 +9,6 @@ web/dist/
 web/dist-app/
 decrypted-notes/
 yuzu-debug-root.crt
+app/target/
+app/dist/
+app/src-tauri/gen/

@@ -1,0 +1,11 @@
+# The installed application: the webapp's shared core in a Tauri shell.
+#  native/     file cache and HTTP client, plain Rust, tested on any machine
+#  src-tauri/  the shell: a window, and the commands the webview calls
+[workspace]
+resolver = "2"
+members = ["native", "src-tauri"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

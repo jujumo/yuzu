@@ -15,5 +15,7 @@ COPY server/yuzu_server /app/yuzu_server
 RUN pip install --no-cache-dir /app
 COPY --from=web /web/dist /srv/web
 VOLUME /data
+# The installed applications, when the host has built them (make app-windows).
+RUN mkdir /downloads
 EXPOSE 8000
-CMD ["yuzu_server", "--data_dir", "/data", "--static_dir", "/srv/web"]
+CMD ["yuzu_server", "--data_dir", "/data", "--static_dir", "/srv/web", "--downloads_dir", "/downloads"]
