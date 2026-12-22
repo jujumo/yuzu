@@ -309,8 +309,9 @@ In this configuration a note is protected twice on the network: by the HTTPS tun
   - Android: the application's private folder.
   - Windows: the application's data folder.
 - **Server address**
-  - Webapp: the address the page was loaded from.
-  - Android, Windows: typed once in the application's settings.
+  - Webapp: the address the page was loaded from, shown on the unlock screen.
+  - Android, Windows: typed on the unlock screen at first launch, then remembered once the vault is unlocked; "Change" replaces it. If the new server has another vault, the application asks before discarding changes that were never synced.
+  - The kind of client is fixed at build time: `npm run build` for the webapp, `npm run build:app` for the applications (add `-- --mode debug` to accept plain HTTP).
 - **Plain HTTP on the local network (configuration a)**
   - Webapp: a browser setting declares the server's address as secure, or an SSH tunnel to `localhost`.
   - Android, Windows: allowed in debug builds only.

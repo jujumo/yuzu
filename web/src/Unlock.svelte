@@ -1,15 +1,33 @@
 <script lang="ts">
+  import { IS_APP, normalizeServerUrl, serverUrl } from './lib/server'
+
   interface Props {
     /** Returns 'create' if the server has no vault yet: the password must then be confirmed. */
-    onunlock: (password: string, create: boolean) => Promise<'ok' | 'create'>
+    onunlock: (password: string, create: boolean, server: string) => Promise<'ok' | 'create'>
   }
   let { onunlock }: Props = $props()
 
+  const knownServer = serverUrl()
+  let editingServer = $state(knownServer === null)
+  let address = $state(knownServer ?? '')
   let password = $state('')
   let confirmation = $state('')
   let creating = $state(false)
   let busy = $state(false)
   let error = $state('')
+
+  /** "Create the vault" was the answer of the previous address. */
+  function addressChanged() {
+    creating = false
+    confirmation = ''
+    error = ''
+  }
+
+  function cancelServerChange() {
+    address = knownServer ?? ''
+    editingServer = false
+    addressChanged()
+  }
 
   async function submit(event: SubmitEvent) {
     event.preventDefault()
@@ -20,7 +38,8 @@
     }
     busy = true
     try {
-      if ((await onunlock(password, creating)) === 'create') creating = true
+      const server = editingServer ? normalizeServerUrl(address) : knownServer!
+      if ((await onunlock(password, creating, server)) === 'create') creating = true
     } catch (e) {
       error = e instanceof Error ? e.message : String(e)
     } finally {
@@ -31,10 +50,36 @@
 
 <form onsubmit={submit}>
   <h1>yuzu</h1>
+  {#if editingServer}
+    <label>
+      Server address
+      <!-- svelte-ignore a11y_autofocus -->
+      <input
+        bind:value={address}
+        oninput={addressChanged}
+        required
+        autofocus
+        disabled={busy}
+        inputmode="url"
+        autocapitalize="off"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="https://notes.example.org"
+      />
+    </label>
+    {#if knownServer !== null}
+      <button type="button" onclick={cancelServerChange} disabled={busy}>Keep {knownServer}</button>
+    {/if}
+  {:else}
+    <p class="server muted">
+      <span>{knownServer}</span>
+      {#if IS_APP}<button type="button" onclick={() => (editingServer = true)} disabled={busy}>Change</button>{/if}
+    </p>
+  {/if}
   <label>
     Password
     <!-- svelte-ignore a11y_autofocus -->
-    <input type="password" bind:value={password} required autofocus autocomplete="current-password" />
+    <input type="password" bind:value={password} required autofocus={!editingServer} autocomplete="current-password" />
   </label>
   {#if creating}
     <p>This server has no vault yet. Confirm the password to create it.</p>
@@ -62,4 +107,5 @@
   h1 { margin: 0; color: var(--accent); }
   label { display: flex; flex-direction: column; gap: 0.3rem; }
   p { margin: 0; }
+  .server { display: flex; gap: 0.5rem; align-items: center; justify-content: space-between; overflow-wrap: anywhere; }
 </style>

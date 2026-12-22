@@ -6,5 +6,6 @@ __pycache__/
 .pytest_cache/
 node_modules/
 web/dist/
+web/dist-app/
 decrypted-notes/
 yuzu-debug-root.crt

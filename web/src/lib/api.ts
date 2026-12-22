@@ -93,9 +93,11 @@ export class HttpApi implements Api {
   /** Salt used to derive the access token; null if the server has no vault yet. */
   async getSalt(): Promise<string | null> {
     const response = await this.request('/api/auth')
-    if (response.status === 404) return null
-    if (!response.ok) HttpApi.fail(response)
-    return ((await response.json()) as { salt: string }).salt
+    // Any web server can answer 404 or a page: check that this one is yuzu.
+    const body = (await response.json().catch(() => null)) as { salt?: unknown; detail?: unknown } | null
+    if (response.status === 404 && body?.detail === 'no vault') return null
+    if (!response.ok || typeof body?.salt !== 'string') throw new Error('There is no yuzu server at this address.')
+    return body.salt
   }
 
   /** Creates the vault on the server. Returns false if there already is one. */

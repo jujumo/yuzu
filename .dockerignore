@@ -2,6 +2,7 @@ data
 .git
 **/node_modules
 **/dist
+**/dist-app
 **/.venv
 **/__pycache__
 **/*.egg-info

@@ -9,6 +9,7 @@
   import { pruneImageDefinitions } from './lib/embed'
   import { createVaultKey, deriveToken, newSalt, unlockVaultKey, Vault, WrongPassword } from './lib/crypto'
   import { newId, newNoteText, titleOf, withTitleSuffix } from './lib/notes'
+  import { rememberServer, serverUrl } from './lib/server'
   import { Sync, type ConflictInfo, type Outcome, type Resolution } from './lib/sync'
 
   interface Note {
@@ -50,8 +51,16 @@
 
   const SALT_KEY = 'yuzu.salt' // kept to derive the token again when unlocking offline
 
-  async function unlock(password: string, create: boolean): Promise<'ok' | 'create'> {
-    const api = new HttpApi()
+  /** Emptying the cache loses the changes that no server has received: ask first. */
+  function confirmDiscard(cache: Cache) {
+    const count = cache.ids().filter((id) => cache.meta(id)!.pending).length
+    if (!count) return
+    const question = `This server has another vault. ${count} change(s) on this device were never synced and will be lost. Continue?`
+    if (!confirm(question)) throw new Error('Cancelled: the notes on this device were kept.')
+  }
+
+  async function unlock(password: string, create: boolean, server: string): Promise<'ok' | 'create'> {
+    const api = new HttpApi(server)
     const cache = await Cache.open(await OpfsBackend.open())
     navigator.storage.persist?.().catch(() => {})
 
@@ -62,6 +71,7 @@
       if (salt === null) {
         // no vault on the server: create it, once the password is confirmed
         if (!create) return 'create'
+        confirmDiscard(cache)
         salt = newSalt()
         api.token = await deriveToken(password, salt)
         const created = await createVaultKey(password)
@@ -76,14 +86,18 @@
         }
         if (!file) throw new Error('The server no longer has the vault key (vault-key.age).')
       }
-      localStorage.setItem(SALT_KEY, salt)
       const cached = await cache.readVaultKey()
       if (!cached || !sameBytes(cached, file)) {
+        if (!create) confirmDiscard(cache)
         await cache.clear() // the cache belonged to another vault
         await cache.writeVaultKey(file)
       }
+      // only now: until here, the cache belongs to the previous server
+      localStorage.setItem(SALT_KEY, salt)
+      rememberServer(server)
     } catch (e) {
       if (!(e instanceof Offline)) throw e
+      if (server !== serverUrl()) throw new Error(`Server unreachable: ${server}`)
       const salt = localStorage.getItem(SALT_KEY)
       file = await cache.readVaultKey()
       if (!file || !salt) throw new Error('Server unreachable, and no local copy of the vault on this device.')
