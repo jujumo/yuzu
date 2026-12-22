@@ -1,14 +1,14 @@
 <script lang="ts">
-  import ConflictDialog from './ConflictDialog.svelte'
+  import ConflictDialog, { type ConflictChoice } from './ConflictDialog.svelte'
   import Editor from './Editor.svelte'
   import Markdown from './Markdown.svelte'
   import SyncIcon, { type SyncState } from './SyncIcon.svelte'
   import Unlock from './Unlock.svelte'
-  import { HttpApi, Offline, Unauthorized } from './lib/api'
+  import { HttpApi, Offline, Unauthorized, type Api } from './lib/api'
   import { Cache, OpfsBackend } from './lib/cache'
-  import { pruneImageDefinitions } from './lib/embed'
+  import { pruneImageDefinitions, relabelImages } from './lib/embed'
   import { createVaultKey, deriveToken, newSalt, unlockVaultKey, Vault, WrongPassword } from './lib/crypto'
-  import { newId, newNoteText, titleOf, withTitleSuffix } from './lib/notes'
+  import { bodyOf, newId, newNoteText, titleOf, withTitleSuffix } from './lib/notes'
   import { rememberServer, serverUrl } from './lib/server'
   import { Sync, type ConflictInfo, type Outcome, type Resolution } from './lib/sync'
 
@@ -19,6 +19,7 @@
     pending: boolean
   }
   interface Session {
+    api: Api
     cache: Cache
     vault: Vault
     sync: Sync
@@ -27,7 +28,7 @@
     title: string
     mine: string | null
     theirs: string | null
-    choose: (choice: Resolution | null) => void
+    choose: (choice: ConflictChoice | null) => void
   }
 
   const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i])
@@ -39,6 +40,9 @@
   let status = $state<Outcome | 'syncing'>('ok')
   let conflict = $state<PendingConflict | null>(null)
   let error = $state('')
+
+  /** Debug tools: in development (npm run dev) and in debug builds (make debug). */
+  const DEBUG = import.meta.env.DEV || import.meta.env.MODE === 'debug'
 
   let selected = $derived(notes.find((note) => note.id === selectedId) ?? null)
   let pendingCount = $derived(notes.filter((note) => note.pending).length)
@@ -111,7 +115,7 @@
       resolve: (info) => askUser(vault, info),
       makeCopy: async (data) => vault.encrypt(withTitleSuffix(await vault.decrypt(data), '(conflicted copy)')),
     })
-    session = { cache, vault, sync }
+    session = { api, cache, vault, sync }
     await synchronize()
     return 'ok'
   }
@@ -126,16 +130,20 @@
   }
 
   async function askUser(vault: Vault, info: ConflictInfo): Promise<Resolution | null> {
-    const mine = info.local && (await vault.decrypt(info.local))
     const theirs = info.remote && (await vault.decrypt(info.remote))
-    return new Promise((resolve) => {
+    const local = info.local && (await vault.decrypt(info.local))
+    const mine = local !== null && theirs !== null ? relabelImages(local, theirs) : local
+    return new Promise((resolve, reject) => {
       conflict = {
         title: titleOf(mine ?? theirs ?? ''),
         mine,
         theirs,
         choose: (choice) => {
           conflict = null
-          resolve(choice)
+          if (choice === null || typeof choice === 'string') return resolve(choice)
+          const text = pruneImageDefinitions(choice.text)
+          if (text === theirs || choice.text === theirs) return resolve('theirs') // nothing to send
+          vault.encrypt(text).then((merged) => resolve({ merged }), reject)
         },
       }
     })
@@ -210,6 +218,27 @@
     })
   }
 
+  /** Debug: rewrites the selected note on the server as another device would,
+   *  then changes it here too, so that sending it runs into a conflict. */
+  async function makeConflict() {
+    const note = selected
+    if (!note || !session) return
+    const { api, cache, vault } = session
+    const lines = note.text.replace(/\n+$/, '').split('\n')
+    const body = lines.length - bodyOf(note.text).replace(/\n+$/, '').split('\n').length
+    const first = lines.findIndex((line, i) => i >= body && line.trim() !== '')
+    const variant = (who: string) =>
+      [...lines.map((line, i) => (i === first ? `${line} (changed ${who})` : line)), '', `Line added ${who}.`, ''].join('\n')
+    try {
+      const version = await api.put(note.id, await vault.encrypt(variant('on the server')), cache.meta(note.id)?.base ?? null)
+      if (version === null) throw new Error('Debug: sync this note first, it is already out of date.')
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e)
+      return
+    }
+    await save(note.id, variant('on this device'))
+  }
+
   function select(id: string) {
     if (draft !== null) return
     selectedId = id
@@ -265,6 +294,7 @@
           {#if draft === null}
             <button class="primary" onclick={() => (draft = selected.text)}>Edit</button>
             <button class="danger" onclick={deleteNote}>Delete</button>
+            {#if DEBUG}<button onclick={makeConflict} disabled={status === 'syncing'} title="Debug: change this note on the server and here">Make a conflict</button>{/if}
           {:else}
             <button class="primary" onclick={finishEditing}>Done</button>
             <button onclick={() => (draft = null)}>Cancel</button>

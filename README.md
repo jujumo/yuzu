@@ -71,5 +71,7 @@ cd web && npm install && npm test && npm run check
 npm run dev                 # webapp on http://localhost:5173, API proxied to port 8000
 ```
 
+To try the conflict screen, open a note and press **Make a conflict**: it changes the note on the server and on this device. The button shows with `npm run dev` and `make debug`, not in production (`make up`).
+
 - `server/`: file store (FastAPI), no database.
 - `web/`: webapp (Svelte, TypeScript). The sync code is in `web/src/lib/sync.ts`.

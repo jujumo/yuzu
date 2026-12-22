@@ -40,3 +40,19 @@ export function pruneImageDefinitions(text: string): string {
 export function maskDataUrls(text: string): string {
   return text.replace(DATA_URL, (url) => `(image, ${formatSize(dataUrlBytes(url))})`)
 }
+
+const definitions = (text: string) =>
+  new Map(Array.from(text.matchAll(/^\[(img-\d+)\]:[ \t]*(data:image\/\S*)/gm), (match) => [match[1], match[2]]))
+
+/** Before merging two versions of a note: gives new labels to my images whose
+ *  label names a different image in the other version, so that mixing parts of
+ *  both never makes a reference point to the wrong image. */
+export function relabelImages(mine: string, theirs: string): string {
+  const other = definitions(theirs)
+  let next = Number(nextImageLabel(mine + theirs).slice('img-'.length))
+  for (const [label, url] of definitions(mine)) {
+    if (!other.has(label) || other.get(label) === url) continue
+    mine = mine.replaceAll(`[${label}]`, `[img-${next++}]`)
+  }
+  return mine
+}

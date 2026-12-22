@@ -132,13 +132,14 @@ If the server is unreachable, the Android and Windows clients keep the last know
 4. if the server is unreachable, sending is postponed until the application is next opened;
 5. if the server returns a conflict, the client asks the user what to do.
 
-**Conflict.** The client downloads the server version and offers three choices:
+**Conflict.** The client downloads the server version and shows the differences between the two versions, in an editor holding my version. The comparison is made on the client, between these two versions only: no common ancestor is kept, so nothing is merged automatically. The choices are:
 
+- **merge**: for each difference the user picks my text or the server's, or rewrites the passage; the result is sent, based on the server's current version, and replaces it. If the server has changed again meanwhile, the question is asked again with the new server version;
 - **keep my version**: it is sent again, based on the server's current version, and replaces it;
 - **keep the server version**: the local change is discarded;
 - **keep both**: my version becomes a new note, and the original note takes the server version. The user can then reconcile them by hand.
 
-Until the user has chosen, the note stays "pending" and the question is asked again on the next opening. Deletions follow the same rule: a note changed on one side and deleted on the other triggers the same question.
+Until the user has chosen, the note stays "pending" and the question is asked again on the next opening. Deletions follow the same rule: a note changed on one side and deleted on the other triggers the same question, without the merge since there is nothing to compare.
 
 Opening the application (● = local client action):
 

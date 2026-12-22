@@ -4,7 +4,9 @@ WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
-RUN npm run build
+# "debug" (make debug) turns on the webapp's debug tools
+ARG WEB_MODE=production
+RUN npm run build -- --mode "$WEB_MODE"
 
 # Stage 2: the server, which also serves the webapp
 FROM python:3.13-slim

@@ -184,6 +184,34 @@ describe('end of editing', () => {
     expect(await local('copy1')).toBe('mine (copy)')
   })
 
+  it('conflict, "merged": the merged text replaces both versions', async () => {
+    await edit('a', 'mine')
+    server.set('a', 'other')
+    answer = { merged: bytes('mine + other') }
+    expect(await sync.push('a')).toBe('ok')
+    expect(server.content('a')).toBe('mine + other')
+    expect(await local('a')).toBe('mine + other')
+    expect(cache.meta('a')!.pending).toBe(false)
+  })
+
+  it('conflict, "merged": asks again if the server moved during the merge', async () => {
+    await edit('a', 'mine')
+    server.set('a', 'other')
+    const answers: (Resolution | null)[] = [{ merged: bytes('first merge') }, { merged: bytes('second merge') }]
+    sync = new Sync(server, cache, {
+      resolve: async (conflict) => {
+        asked.push(conflict)
+        if (asked.length === 1) server.set('a', 'other again') // another device writes meanwhile
+        return answers.shift() ?? null
+      },
+      newId: () => 'unused',
+    })
+    expect(await sync.push('a')).toBe('ok')
+    expect(text(asked[1].local)).toBe('first merge')
+    expect(text(asked[1].remote)).toBe('other again')
+    expect(server.content('a')).toBe('second merge')
+  })
+
   it('unresolved conflict: nothing is lost, the note stays pending', async () => {
     await edit('a', 'mine')
     server.set('a', 'other')

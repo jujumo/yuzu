@@ -5,7 +5,8 @@
 import { Offline, type Api } from './api'
 import type { Cache } from './cache'
 
-export type Resolution = 'mine' | 'theirs' | 'both'
+/** merged: the (encrypted) text the user put together from both versions. */
+export type Resolution = 'mine' | 'theirs' | 'both' | { merged: Uint8Array }
 
 export interface ConflictInfo {
   id: string
@@ -126,6 +127,11 @@ export class Sync {
     const choice = await this.options.resolve({ id, local, remote: remote?.data ?? null })
     if (choice === null) return 'conflict'
 
+    if (typeof choice === 'object') {
+      // like "my version", with the merged text: if the server moves again, the question comes back
+      await this.cache.put(id, choice.merged, { base: remote?.version ?? null, pending: true, deleted: false })
+      return this.send(id)
+    }
     if (choice === 'theirs' || (choice === 'both' && !local)) {
       await takeTheirs()
       return 'ok'
