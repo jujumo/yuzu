@@ -1,0 +1,11 @@
+services:
+  yuzu:
+    build: .
+    restart: unless-stopped
+    # Le conteneur écrit dans ./data avec ton utilisateur : les fichiers t'appartiennent.
+    user: "${YUZU_UID:-1000}:${YUZU_GID:-1000}"
+    ports:
+      - "${YUZU_PORT:-8000}:8000"
+    volumes:
+      # Les fichiers chiffrés vivent sur l'hôte et survivent au conteneur et à l'image.
+      - ./data:/data

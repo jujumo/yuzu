@@ -1,0 +1,55 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fafaf7, #1b1c1a);
+  --panel: light-dark(#ffffff, #252624);
+  --border: light-dark(#d9d9d2, #3c3d39);
+  --text: light-dark(#22231f, #e6e6df);
+  --muted: light-dark(#6b6c64, #9a9b92);
+  --accent: light-dark(#8a6d00, #e0c040);
+  --danger: light-dark(#a8321e, #f08a70);
+  font-family: system-ui, sans-serif;
+  font-size: 16px;
+}
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); }
+button, input { font: inherit; color: inherit; }
+button {
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: 0.5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+button.danger { color: var(--danger); }
+input {
+  width: 100%;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+}
+.error { color: var(--danger); }
+.muted { color: var(--muted); }
+
+/* Note rendue : mode lecture et aperçu pendant l'édition. */
+.markdown { max-width: 50rem; line-height: 1.5; overflow-wrap: anywhere; }
+.markdown > :first-child { margin-top: 0; }
+.markdown h1, .markdown h2, .markdown h3 { line-height: 1.25; margin: 1.4em 0 0.5em; }
+.markdown h1 { font-size: 1.7rem; }
+.markdown h2 { font-size: 1.35rem; }
+.markdown h3 { font-size: 1.1rem; }
+.markdown a { color: var(--accent); }
+.markdown img { max-width: 100%; }
+.markdown hr { border: 0; border-top: 1px solid var(--border); margin: 1.5em 0; }
+.markdown blockquote { margin: 1em 0; padding: 0 1em; border-left: 3px solid var(--border); color: var(--muted); }
+.markdown code { background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 0.05em 0.3em; font-size: 0.9em; }
+.markdown pre { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 0.6rem; overflow: auto; }
+.markdown pre code { background: none; border: 0; padding: 0; }
+.markdown table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.markdown th, .markdown td { border: 1px solid var(--border); padding: 0.3rem 0.6rem; }
+.markdown li.task { list-style: none; margin-left: -1.4em; }
+.markdown li.task input { width: auto; margin: 0 0.3em 0 0; }

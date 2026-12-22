@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools", "setuptools-scm"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "yuzu_server"
+version = "0.1.0"
+description = "Dépôt de fichiers chiffrés pour le coffre-fort de notes yuzu"
+requires-python = ">=3.11"
+dependencies = ["fastapi", "uvicorn", "jsonargparse[signatures]", "rich"]
+
+[project.optional-dependencies]
+test = ["pytest", "httpx"]
+
+[project.scripts]
+yuzu_server = "yuzu_server.cli:main"
+
+[tool.setuptools]
+packages = ["yuzu_server"]

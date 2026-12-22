@@ -1,0 +1,120 @@
+import base64
+
+import pytest
+from fastapi.testclient import TestClient
+
+from yuzu_server.app import MAX_FAILURES, create_app
+from yuzu_server.store import version_of
+
+TOKEN = 'ab' * 32
+SALT = 'cd' * 16
+AUTH = {'Authorization': f'Bearer {TOKEN}'}
+NOTE = 'abcdef0123456789'
+SETUP = {'salt': SALT, 'token': TOKEN, 'identity': base64.b64encode(b'cle').decode()}
+
+
+@pytest.fixture
+def empty(tmp_path):
+    return TestClient(create_app(tmp_path))
+
+
+@pytest.fixture
+def client(empty):
+    assert empty.post('/api/setup', json=SETUP).status_code == 201
+    return empty
+
+
+def etag(data: bytes) -> str:
+    return f'"{version_of(data)}"'
+
+
+def test_setup_creates_the_vault_once(empty, tmp_path):
+    assert empty.get('/api/auth').status_code == 404
+    assert empty.get('/api/files', headers=AUTH).status_code == 401  # pas de coffre, pas d'accès
+    assert empty.post('/api/setup', json=SETUP).status_code == 201
+    assert empty.get('/api/auth').json() == {'salt': SALT}
+    assert (tmp_path / 'identity.age').read_bytes() == b'cle'
+    assert TOKEN not in (tmp_path / 'auth.json').read_text()  # seule l'empreinte du jeton est gardée
+    # un second appareil ne peut pas écraser le coffre
+    other = {**SETUP, 'token': 'ef' * 32, 'identity': base64.b64encode(b'autre').decode()}
+    assert empty.post('/api/setup', json=other).status_code == 409
+    assert empty.get('/api/identity', headers=AUTH).content == b'cle'
+
+
+def test_setup_refuses_an_existing_identity(empty, tmp_path):
+    (tmp_path / 'identity.age').write_bytes(b'ancienne')
+    assert empty.post('/api/setup', json=SETUP).status_code == 409
+    assert (tmp_path / 'identity.age').read_bytes() == b'ancienne'
+
+
+@pytest.mark.parametrize('field,value', [('salt', 'court'), ('token', 'x' * 64), ('identity', '***')])
+def test_setup_validates_its_input(empty, field, value):
+    assert empty.post('/api/setup', json={**SETUP, field: value}).status_code in (400, 422)
+
+
+def test_token_required(client):
+    assert client.get('/api/files').status_code == 401
+    assert client.get('/api/identity').status_code == 401
+    assert client.get('/api/files', headers={'Authorization': 'Bearer faux'}).status_code == 401
+    assert client.get('/api/files', headers=AUTH).status_code == 200
+
+
+def test_too_many_wrong_tokens(client):
+    wrong = {'Authorization': 'Bearer ' + 'ef' * 32}
+    for _ in range(MAX_FAILURES):
+        assert client.get('/api/files', headers=wrong).status_code == 401
+    assert client.get('/api/files', headers=wrong).status_code == 429
+
+
+def test_create_read_list(client, tmp_path):
+    r = client.put(f'/api/files/{NOTE}', content=b'v1', headers={**AUTH, 'If-None-Match': '*'})
+    assert r.status_code == 200
+    assert r.headers['ETag'] == etag(b'v1')
+    assert (tmp_path / 'notes' / f'{NOTE}.md.age').read_bytes() == b'v1'
+
+    r = client.get(f'/api/files/{NOTE}', headers=AUTH)
+    assert r.content == b'v1' and r.headers['ETag'] == etag(b'v1')
+    assert client.get('/api/files', headers=AUTH).json() == [{'id': NOTE, 'version': version_of(b'v1')}]
+
+
+def test_write_needs_a_base_version(client):
+    assert client.put(f'/api/files/{NOTE}', content=b'v1', headers=AUTH).status_code == 428
+
+
+def test_create_conflicts_if_exists(client):
+    headers = {**AUTH, 'If-None-Match': '*'}
+    assert client.put(f'/api/files/{NOTE}', content=b'v1', headers=headers).status_code == 200
+    r = client.put(f'/api/files/{NOTE}', content=b'autre', headers=headers)
+    assert r.status_code == 412 and r.headers['ETag'] == etag(b'v1')
+
+
+def test_update_and_conflict(client):
+    client.put(f'/api/files/{NOTE}', content=b'v1', headers={**AUTH, 'If-None-Match': '*'})
+    # deux clients partent de v1 : le premier arrivé gagne
+    assert client.put(f'/api/files/{NOTE}', content=b'v2a', headers={**AUTH, 'If-Match': etag(b'v1')}).status_code == 200
+    r = client.put(f'/api/files/{NOTE}', content=b'v2b', headers={**AUTH, 'If-Match': etag(b'v1')})
+    assert r.status_code == 412 and r.headers['ETag'] == etag(b'v2a')
+    # refusé tant que le client ne repart pas de la version courante
+    assert client.put(f'/api/files/{NOTE}', content=b'v2b', headers={**AUTH, 'If-Match': etag(b'v1')}).status_code == 412
+    assert client.get(f'/api/files/{NOTE}', headers=AUTH).content == b'v2a'
+    assert client.put(f'/api/files/{NOTE}', content=b'v3', headers={**AUTH, 'If-Match': etag(b'v2a')}).status_code == 200
+
+
+def test_update_of_deleted_note_conflicts(client):
+    r = client.put(f'/api/files/{NOTE}', content=b'v2', headers={**AUTH, 'If-Match': etag(b'v1')})
+    assert r.status_code == 412 and 'ETag' not in r.headers
+
+
+def test_delete(client):
+    client.put(f'/api/files/{NOTE}', content=b'v1', headers={**AUTH, 'If-None-Match': '*'})
+    assert client.delete(f'/api/files/{NOTE}', headers=AUTH).status_code == 428
+    assert client.delete(f'/api/files/{NOTE}', headers={**AUTH, 'If-Match': etag(b'vieux')}).status_code == 412
+    assert client.delete(f'/api/files/{NOTE}', headers={**AUTH, 'If-Match': etag(b'v1')}).status_code == 204
+    assert client.get(f'/api/files/{NOTE}', headers=AUTH).status_code == 404
+    assert client.delete(f'/api/files/{NOTE}', headers={**AUTH, 'If-Match': etag(b'v1')}).status_code == 404
+    assert client.get('/api/files', headers=AUTH).json() == []
+
+
+@pytest.mark.parametrize('bad', ['..', 'a', 'ABCDEFGH12', 'abc.def.ghi', 'a' * 65])
+def test_invalid_ids(client, bad):
+    assert client.put(f'/api/files/{bad}', content=b'x', headers={**AUTH, 'If-None-Match': '*'}).status_code in (400, 404)
