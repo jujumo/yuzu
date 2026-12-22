@@ -25,7 +25,7 @@ No existing solution ticks every box. Self-hosted Standard Notes comes closest, 
 
 ## Prototype
 
-A first prototype covers the server and the webapp: creating and unlocking the vault, Markdown notes (reading, editing, deleting), local cache, sync and conflict resolution. The editor has a toolbar (bold, italic, links, link to a note, code, lists, checkboxes, headings, table, date, image) and a side-by-side preview. Images are embedded in the note in base64, downscaled to 1600 px; a note cannot exceed 8 MB. Not yet: Android and Windows clients, biometrics, attachments other than images, drawing, search, HTTPS.
+A first prototype covers the server and the webapp: creating and unlocking the vault, Markdown notes (reading, editing, deleting), local cache, sync and conflict resolution. The editor has a toolbar (bold, italic, links, link to a note, code, lists, checkboxes, headings, table, date, image) and a side-by-side preview. Images are embedded in the note in base64, downscaled to 1600 px; a note cannot exceed 8 MB. Not yet: Android and Windows clients, biometrics, attachments other than images, drawing, search. HTTPS is not part of this repository: the server only speaks plain HTTP.
 
 ### Run
 
@@ -33,20 +33,23 @@ A first prototype covers the server and the webapp: creating and unlocking the v
 make up                     # builds the image and starts the container
 ```
 
-On first launch, `make up` creates `.env` (user owning the files, port) and the `data` folder. `make` alone lists the other targets: `build`, `down`, `logs`, `status`, `test`.
+On first launch, `make up` creates `.env` (user owning the files, port) and the `data` folder. `make` alone lists the other targets: `build`, `debug`, `rootca`, `down`, `logs`, `status`, `test`.
 
 Open <http://localhost:8000> and choose a password: the vault is created on first opening. There is nothing else to remember: access to the server is protected by a token derived from the password.
 
 ### From another machine
 
-Browsers only give the webapp access to encryption and to its local storage on a page served from `localhost` or over HTTPS. Two configurations are described in [ARCHITECTURE.md](ARCHITECTURE.md):
+Browsers only give the webapp access to encryption and to its local storage on a page served from `localhost` or over HTTPS. In production this repository only serves plain HTTP; the two configurations are described in [ARCHITECTURE.md](ARCHITECTURE.md):
 
-- **Local network, for debugging.** Open `http://<server-ip>:8000` after declaring that address as secure in the browser, once:
-  - Chrome, Edge (desktop and Android): `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add `http://<server-ip>:8000`, relaunch;
-  - Firefox: in `about:config`, set `dom.securecontext.allowlist` to `<server-ip>`.
+- **Local network, for debugging.** One of:
+  - self-signed HTTPS, the way that works from a phone: set `YUZU_HTTPS_HOST` in `.env` to the name or IP address of the server machine, run `make debug` instead of `make up`, then `make rootca` and install `yuzu-debug-root.crt` on the client as a trusted authority, once. Open `https://<YUZU_HTTPS_HOST>:8443`;
+  - an SSH tunnel: `ssh -N -L 8000:localhost:8000 <server>`, then open `http://localhost:8000`. No browser setting, and nothing travels unprotected;
+  - `http://<server-ip>:8000`, after declaring that address as secure in the browser, once:
+    - Chrome, Edge (desktop and Android): `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add `http://<server-ip>:8000`, relaunch;
+    - Firefox: in `about:config`, set `dom.securecontext.allowlist` to `<server-ip>`.
 
-  The notes stay encrypted, but another machine on the same network can read the access token and alter the webapp. Do not expose the server on the Internet this way.
-- **Internet server.** HTTPS with a Let's Encrypt certificate, through a reverse proxy in front of the server. Planned, not yet in `compose.yaml`.
+    The notes stay encrypted, but another machine on the same network can read the access token and alter the webapp. Do not expose the server on the Internet this way.
+- **Internet server.** HTTPS through a reverse proxy in front of the server. The proxy and its certificate are deployed separately, outside this repository.
 
 ### Encrypted files
 

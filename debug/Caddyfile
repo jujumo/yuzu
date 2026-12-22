@@ -1,0 +1,13 @@
+# Debug only: HTTPS on the local network, in front of yuzu_server.
+# The certificate is signed by Caddy's own authority, which each client must
+# be told to trust once (make rootca). Not for the Internet.
+{
+	# A client that connects by IP address sends no server name.
+	default_sni {$YUZU_HTTPS_HOST}
+	auto_https disable_redirects
+}
+
+https://{$YUZU_HTTPS_HOST} {
+	tls internal
+	reverse_proxy yuzu:8000
+}

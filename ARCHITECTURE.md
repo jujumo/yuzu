@@ -4,7 +4,7 @@ Yuzu is a vault of Markdown notes encrypted on the client. This document first d
 
 For the reasons behind these choices, the technologies, the cost estimate and the risks, see [docs/estimation.md](docs/estimation.md).
 
-Status: the server and the webapp exist as a prototype. The Android and Windows clients, and the reverse proxy for HTTPS, are planned.
+Status: the server and the webapp exist as a prototype. The Android and Windows clients are planned. In production this repository only serves plain HTTP: HTTPS comes from a reverse proxy deployed separately. For debugging on the local network, `make debug` adds HTTPS with a self-signed authority.
 
 ## Common architecture
 
@@ -218,11 +218,11 @@ User                Client (encrypted cache)                   Server
 
 ## Deployment configurations
 
-There are two. The server and the clients' code are the same in both; only what sits between them changes.
+In production, this repository only provides the server, in plain HTTP: HTTPS is added in front of it by a reverse proxy, deployed and documented separately. For debugging, it can also add HTTPS on the local network. The server and the clients' code are the same in both configurations below; only what sits between them changes.
 
 ### a) Local network, for debugging
 
-Status: this is what `make up` does today.
+Status: `make up` serves plain HTTP; `make debug` adds HTTPS on top.
 
 ```
  Client                         Server machine (Docker Compose)
@@ -238,36 +238,43 @@ Status: this is what `make up` does today.
 - This is acceptable on a home network for debugging. It must never be exposed on the Internet.
 - Each client needs a setting to accept plain HTTP; see its section below.
 
-### b) Internet server, with Let's Encrypt
-
-Status: planned, not yet in `compose.yaml`.
+`make debug` starts the same server plus Caddy (`compose.debug.yaml`, `debug/Caddyfile`), for the clients that cannot work over plain HTTP, such as a phone:
 
 ```
  Client                         Server machine (Docker Compose)
 ┌──────────────┐               ┌────────────────────────────────────────────────┐
 │ webapp,      │  HTTPS (TLS)  │ ┌─────────────────┐   HTTP     ┌─────────────┐ │
-│ Android or   │ ◄───────────► │ │ Caddy           │ ◄────────► │ yuzu_server │ │
-│ Windows      │   port 443    │ │ reverse proxy   │ port 8000  │             │ │
-└──────────────┘               │ │ holds the cert  │ (internal) └─────────────┘ │
-                               │ └────────┬────────┘                            │
-                               └──────────┼─────────────────────────────────────┘
-                                          │ ▲
-                           1. "a certificate │ 3. certificate,
-                              for my domain" │    valid 90 days
-                                          ▼ │
-                                 ┌──────────────────┐
-                                 │ Let's Encrypt    │
-                                 └──────────────────┘
-                           2. Let's Encrypt fetches a file from
-                              http://<domain>/ on port 80, to check
-                              that the server controls the domain
+│ Android or   │ ◄───────────► │ │ Caddy, with its │ ◄────────► │ yuzu_server │ │
+│ Windows      │   port 8443   │ │ own authority   │ port 8000  │             │ │
+└──────────────┘               │ └─────────────────┘            └─────────────┘ │
+ trusts Caddy's                └────────────────────────────────────────────────┘
+ root certificate
 ```
 
-- **The server does not speak HTTPS.** A reverse proxy (Caddy) stands in front of it, holds the certificate, and forwards the requests. Only Caddy is reachable from outside; port 8000 is no longer published.
-- **The certificate.** It states "this domain name belongs to this key", signed by Let's Encrypt, an authority every browser and operating system already trusts. No client needs any setting.
-- **Getting it.** On first start, Caddy asks Let's Encrypt, which checks that the server controls the domain (steps 1 to 3 above). Caddy renews the certificate on its own before it expires.
-- **Prerequisites.** A domain name whose DNS record points to the server, and ports 80 and 443 reachable from the Internet.
-- **Real client address.** The server limits rejected tokens to 10 per minute per address. Behind the proxy, every request comes from Caddy: the server must read the real address from the header Caddy adds, otherwise one attacker would lock everyone out. This is not done yet.
+- **The certificate.** No public authority signs for a private address. Caddy creates its own authority (a root certificate, valid 10 years) and uses it to sign a certificate for `YUZU_HTTPS_HOST`, the name or IP address the clients type, set in `.env`. That certificate lasts 12 hours and Caddy renews it on its own.
+- **On each client, once.** `make rootca` exports the root certificate to `yuzu-debug-root.crt`; installing it on a client makes it trust what Caddy signs. No other setting is needed, and the traffic is encrypted.
+- **The root key.** It stays in the `caddy_data` Docker volume. Whoever holds it can impersonate any site to the clients that trust the root: remove the root from a client that no longer needs it.
+- **Limits.** Every request reaches the server from Caddy's address, so the limit on rejected tokens is shared by all clients. Port 8000 stays published in plain HTTP. This is for debugging only.
+
+### b) Internet server, behind an HTTPS reverse proxy
+
+Status: outside this repository.
+
+```
+ Client                         Server machine
+┌──────────────┐               ┌────────────────────────────────────────────────┐
+│ webapp,      │  HTTPS (TLS)  │ ┌─────────────────┐   HTTP     ┌─────────────┐ │
+│ Android or   │ ◄───────────► │ │ reverse proxy   │ ◄────────► │ yuzu_server │ │
+│ Windows      │   port 443    │ │ holds the cert  │ port 8000  │             │ │
+└──────────────┘               │ │ (not in this    │ (internal) └─────────────┘ │
+                               │ │  repository)    │                            │
+                               │ └─────────────────┘                            │
+                               └────────────────────────────────────────────────┘
+```
+
+- **The server does not speak HTTPS.** A reverse proxy stands in front of it, holds the certificate, and forwards the requests in plain HTTP. Only the proxy is reachable from outside; port 8000 is not.
+- **What the server expects from the proxy.** Every path forwarded unchanged to port 8000, a certificate signed by an authority the clients already trust (so that no client needs any setting), and the real client address in a header.
+- **Real client address.** The server limits rejected tokens to 10 per minute per address. Behind a proxy, every request comes from the proxy: the server must read the real address from the header the proxy adds, otherwise one attacker would lock everyone out. This is not done yet.
 - **Before opening the ports.** Create the vault first: creation is open to the first visitor.
 
 In this configuration a note is protected twice on the network: by the HTTPS tunnel, and by its own encryption, which only the client can undo.
@@ -279,12 +286,12 @@ In this configuration a note is protected twice on the network: by the HTTPS tun
 - The local cache only contains encrypted data. The vault key only lives in memory and disappears on locking, on closing or after inactivity.
 - Biometrics: on Android, the vault key is encrypted with a Keystore key unlocked by fingerprint; on Windows, with a secret protected by Windows Hello. The webapp has no biometrics. The password remains the fallback.
 - On Android and Windows, the code is in the application: the server cannot replace it.
-- Transport: HTTPS with a Let's Encrypt certificate on the Internet. Plain HTTP is only for debugging on the local network.
+- Transport: HTTPS on the Internet, provided by a reverse proxy outside this repository. Plain HTTP is only for debugging on the local network.
 
 ### Who can read what
 
 - **Someone listening on the network**
-  - a) the access token and encrypted files; they can also alter the webapp code.
+  - a) the access token and encrypted files; they can also alter the webapp code. Nothing through an SSH tunnel.
   - b) nothing.
 - **The reverse proxy and the server**: the access token and encrypted files. Never the password, the vault key or the plaintext.
 - **Someone who steals `./data` or a client's cache**: encrypted files only. They still need the password.
@@ -305,7 +312,10 @@ In this configuration a note is protected twice on the network: by the HTTPS tun
   - Webapp: the address the page was loaded from.
   - Android, Windows: typed once in the application's settings.
 - **Plain HTTP on the local network (configuration a)**
-  - Webapp: a browser setting declares the server's address as secure.
+  - Webapp: a browser setting declares the server's address as secure, or an SSH tunnel to `localhost`.
+  - Android, Windows: allowed in debug builds only.
+- **Self-signed HTTPS on the local network (`make debug`)**
+  - Webapp: Caddy's root certificate installed in the browser or the system.
   - Android, Windows: allowed in debug builds only.
 - **Biometric unlock**
   - Webapp: none, password only.
@@ -323,25 +333,32 @@ The browser downloads the webapp from the server, then runs the shared core. Not
 - The **webapp code** is sent by the server at each visit. Whoever can alter it on the way can make it send the password elsewhere. HTTPS prevents this.
 - Browsers enforce it: the encryption functions and the private storage the webapp uses are only available on a "secure" page, meaning one served over HTTPS or from `localhost`. On plain HTTP from another machine, unlocking fails.
 
-### Configuration a): the browser setting
+### Configuration a): reaching the server from another machine
 
-On the server machine itself, `http://localhost:8000` works with no setting. From another machine, the browser must be told once to treat the server's address as secure:
+On the server machine itself, `http://localhost:8000` works with no setting. From another machine, one of:
 
-- Chrome, Edge (desktop and Android): `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add `http://<server-ip>:8000`, relaunch.
-- Firefox: in `about:config`, set `dom.securecontext.allowlist` to `<server-ip>`.
+- **Self-signed HTTPS.** Start the server with `make debug`, install `yuzu-debug-root.crt` on the client (`make rootca`), then open `https://<YUZU_HTTPS_HOST>:8443`. This is the only way that needs neither a cable nor SSH access, hence the one for a phone.
+  - Android: Settings → Security → Encryption & credentials → Install a certificate → CA certificate. Chrome then trusts it.
+  - Windows: double-click the file, install it in "Trusted Root Certification Authorities".
+  - Linux: Chrome in `chrome://certificate-manager`, Firefox in Settings → Certificates → Authorities.
+- **SSH tunnel.** Run `ssh -N -L 8000:localhost:8000 <server>`, then open `http://localhost:8000`. The browser sees `localhost` and needs no setting, and SSH encrypts everything on the network.
+- **Android phone on USB.** With the server or the tunnel above listening on the development machine, run `adb reverse tcp:8000 tcp:8000`, then open `http://localhost:8000` in the phone's browser. USB debugging must be enabled.
+- **Browser setting.** Without SSH access, the browser must be told once to treat the server's address as secure:
+  - Chrome, Edge (desktop and Android): `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add `http://<server-ip>:8000`, relaunch.
+  - Firefox: in `about:config`, set `dom.securecontext.allowlist` to `<server-ip>`.
 
-This only unlocks the browser functions; it encrypts nothing on the network.
+  This only unlocks the browser functions; it encrypts nothing on the network.
 
 ### Configuration b): a request, end to end
 
 ```
-Browser                              Caddy                         yuzu_server
+Browser                              Reverse proxy                 yuzu_server
    │ 1. hello, I want <domain>         │                                │
    │ ────────────────────────────────► │                                │
    │ 2. here is my certificate         │                                │
    │ ◄──────────────────────────────── │                                │
    │                                   │                                │
-   │ 3. signed by an authority I trust? Let's Encrypt: yes              │
+   │ 3. signed by an authority I trust? yes                             │
    │                                   │                                │
    │ 4. both sides agree on a session key                               │
    │ ◄═══════ encrypted tunnel ══════► │                                │
@@ -376,7 +393,7 @@ The shared core is packaged with Capacitor into an APK. The code runs from the a
 │  · shared core, bundled             │   HTTP(S)     │ yuzu_server │
 │                                     │ ◄────────►    └─────────────┘
 │ Private folder: cache of encrypted  │ /api only  b) ┌───────┐   ┌─────────────┐
-│  files, including vault-key.age     │               │ Caddy │ ◄►│ yuzu_server │
+│  files, including vault-key.age     │               │ proxy │ ◄►│ yuzu_server │
 │ Keystore: key unlocked by           │               └───────┘   └─────────────┘
 │  fingerprint                        │
 └─────────────────────────────────────┘
@@ -385,8 +402,8 @@ The shared core is packaged with Capacitor into an APK. The code runs from the a
 - **Code.** It is in the APK: the server cannot replace it. Updates come from a new APK.
 - **Offline.** `vault-key.age` and the notes are in the cache, so the vault opens without the server. Sync runs when the server is reachable again.
 - **Cache.** Stored in the application's private folder, which Android does not evict, unlike a browser's storage.
-- **Configuration a).** Android applications refuse plain HTTP by default. A debug build allows it; the release build only accepts HTTPS.
-- **Configuration b).** Nothing specific: Android trusts Let's Encrypt.
+- **Configuration a).** Android applications refuse plain HTTP by default, and ignore the authorities the user installed. A debug build allows both; the release build only accepts HTTPS from a public authority.
+- **Configuration b).** Nothing specific, as long as the proxy's certificate is signed by a public authority.
 - **Biometrics.** The vault key is stored encrypted with a Keystore key that the fingerprint unlocks. The password remains the fallback.
 - **Open point.** The app's pages do not come from the server, so the server must accept requests from another origin (CORS), or the app must send its requests through Capacitor's native HTTP layer.
 
@@ -403,13 +420,13 @@ Same principle as Android: the shared core is bundled in an installed applicatio
 │  · shared core, bundled             │   HTTP(S)     │ yuzu_server │
 │                                     │ ◄────────►    └─────────────┘
 │ App data folder: cache of encrypted │ /api only  b) ┌───────┐   ┌─────────────┐
-│  files, including vault-key.age     │               │ Caddy │ ◄►│ yuzu_server │
+│  files, including vault-key.age     │               │ proxy │ ◄►│ yuzu_server │
 │ Windows Hello: biometric unlock     │               └───────┘   └─────────────┘
 └─────────────────────────────────────┘
 ```
 
 - **Code, offline, cache.** As on Android: code in the application, vault usable without the server, cache in the application's data folder.
-- **Configurations a) and b).** As on Android: plain HTTP in debug builds only, nothing specific with Let's Encrypt.
+- **Configurations a) and b).** As on Android: plain HTTP in debug builds only, nothing specific over HTTPS.
 - **Biometrics.** Windows Hello protects a secret that decrypts the vault key. The exact mechanism depends on the shell chosen. The password remains the fallback.
 - **Open points.** The choice of shell, and the same question as on Android about requests from another origin.
 - **Linux.** Not planned as a native client: Linux uses the webapp, without offline mode. The Windows shell could be built for Linux later.

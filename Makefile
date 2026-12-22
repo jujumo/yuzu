@@ -3,7 +3,9 @@
 COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
-.PHONY: help build up down logs status test
+DEBUG_COMPOSE = $(COMPOSE) -f compose.yaml -f compose.debug.yaml
+
+.PHONY: help build up debug rootca down logs status test
 
 help:  ## Show this help
 	@grep -E '^[a-z.]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-8s %s\n", $$1, $$2}'
@@ -24,8 +26,17 @@ up: .env data  ## Build the image and (re)start the container
 	@$(COMPOSE) ps
 	@port=$$($(COMPOSE) port yuzu 8000) && echo "yuzu: http://$$(hostname):$${port##*:}"
 
-down:  ## Stop and remove the container; ./data is left untouched
-	$(COMPOSE) down
+debug: .env data  ## Like up, plus HTTPS on the local network (self-signed, debug only)
+	$(DEBUG_COMPOSE) up -d --build
+	@$(DEBUG_COMPOSE) ps
+	@port=$$($(DEBUG_COMPOSE) port caddy 443) && . ./.env && echo "yuzu: https://$$YUZU_HTTPS_HOST:$${port##*:}"
+	@echo "first time on a client: make rootca, then install yuzu-debug-root.crt on it"
+
+rootca:  ## Export the debug authority's certificate, to install on each client
+	$(DEBUG_COMPOSE) cp caddy:/data/caddy/pki/authorities/local/root.crt yuzu-debug-root.crt
+
+down:  ## Stop and remove the containers; ./data is left untouched
+	$(COMPOSE) down --remove-orphans
 
 logs:  ## Follow the server logs
 	$(COMPOSE) logs -f

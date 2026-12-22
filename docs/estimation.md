@@ -31,7 +31,7 @@ File-by-file encryption (the approach of Cryptomator or gocryptfs) gives the sam
 | Biometrics | Android: Keystore + BiometricPrompt; Windows: Windows Hello (mechanism depends on the shell; WebAuthn PRF is a candidate) | AOSP / W3C standard |
 | Server | Python, FastAPI, file system | MIT |
 | Tests | Vitest, Playwright, pytest | MIT / Apache-2.0 |
-| Deployment | Docker Compose; on the Internet, behind Caddy with a Let's Encrypt certificate | Apache-2.0 |
+| Deployment | Docker Compose; on the Internet, behind an HTTPS reverse proxy kept outside this repository | Apache-2.0 |
 
 ## Cost breakdown
 
@@ -80,7 +80,7 @@ Compared with the previous version (45 to 74 days): sync without history or auto
 - **Crypto in the browser.** The age format is standard and nothing is invented, but the `age-encryption` library is young (version 0.4).
 - **Key not post-quantum.** The prototype uses an X25519 key, readable by every version of age. The post-quantum hybrid key requires age 1.3 or later; switching to it means re-encrypting the vault.
 - **Trust in the served JavaScript.** The webapp runs the code the server sends: a compromised server can steal the password. Self-hosting reduces this risk without eliminating it; the Android and Windows clients do not have it.
-- **Webapp on plain HTTP.** Outside `localhost`, browsers refuse the webapp access to encryption and local storage without HTTPS. On the local network, a browser setting works around it for debugging; the access token and the webapp code then travel unprotected.
+- **Webapp on plain HTTP.** Outside `localhost`, browsers refuse the webapp access to encryption and local storage without HTTPS. On the local network, for debugging, an SSH tunnel to `localhost` avoids the problem; a browser setting also works around it, but the access token and the webapp code then travel unprotected.
 - **Open vault creation.** As long as no vault exists, the first person to reach the server can create it. Create the vault before exposing the server.
 - **Lost password = lost data.** Plan for a printable recovery key.
 - **Maintenance.** A home-made tool has a single maintainer; exporting to plaintext Markdown files provides a way out.

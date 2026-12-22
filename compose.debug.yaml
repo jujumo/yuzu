@@ -1,0 +1,19 @@
+# Debug only, used on top of compose.yaml by `make debug`: adds HTTPS on the
+# local network, with a certificate signed by Caddy's own authority.
+# In production, HTTPS comes from a reverse proxy deployed separately.
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      # The name or IP address the clients type: the certificate is issued for it.
+      YUZU_HTTPS_HOST: "${YUZU_HTTPS_HOST:?set YUZU_HTTPS_HOST in .env to the name or IP address of this machine}"
+    ports:
+      - "${YUZU_HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./debug/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Caddy's authority and certificates: kept, so clients trust it only once.
+      - caddy_data:/data
+
+volumes:
+  caddy_data:
