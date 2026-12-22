@@ -7,6 +7,9 @@
   --muted: light-dark(#6b6c64, #9a9b92);
   --accent: light-dark(#8a6d00, #e0c040);
   --danger: light-dark(#a8321e, #f08a70);
+  --state-draft: light-dark(#c62828, #ff7b72);
+  --state-local: light-dark(#1d5fc4, #79b0ff);
+  --state-synced: light-dark(#2e7d32, #6fcf74);
   font-family: system-ui, sans-serif;
   font-size: 16px;
 }

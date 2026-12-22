@@ -2,6 +2,7 @@
   import ConflictDialog from './ConflictDialog.svelte'
   import Editor from './Editor.svelte'
   import Markdown from './Markdown.svelte'
+  import SyncIcon, { type SyncState } from './SyncIcon.svelte'
   import Unlock from './Unlock.svelte'
   import { HttpApi, Offline, Unauthorized } from './lib/api'
   import { Cache, OpfsBackend } from './lib/cache'
@@ -41,6 +42,11 @@
   let selected = $derived(notes.find((note) => note.id === selectedId) ?? null)
   let pendingCount = $derived(notes.filter((note) => note.pending).length)
   let linkable = $derived(notes.filter((note) => note.id !== selectedId).map(({ id, title }) => ({ id, title })))
+
+  function syncState(note: Note): SyncState {
+    if (note.id === selectedId && draft !== null && draft !== note.text) return 'draft'
+    return note.pending ? 'local' : 'synced'
+  }
 
   const SALT_KEY = 'yuzu.salt' // kept to derive the token again when unlocking offline
 
@@ -157,6 +163,9 @@
     await withSync(async ({ cache, vault, sync }) => {
       const base = cache.meta(id)?.base ?? null
       await cache.put(id, await vault.encrypt(text), { base, pending: true, deleted: false })
+      // show it as saved locally without waiting for the server
+      const note = notes.find((n) => n.id === id)
+      if (note) Object.assign(note, { text, title: titleOf(text), pending: true })
       return sync.push(id)
     })
   }
@@ -212,8 +221,8 @@
         {#each notes as note (note.id)}
           <li>
             <button class={['note', note.id === selectedId && 'active']} onclick={() => select(note.id)}>
-              {note.title}
-              {#if note.pending}<span class="pending" title="Not sent to the server yet">●</span>{/if}
+              <SyncIcon state={syncState(note)} />
+              <span>{note.title}</span>
             </button>
           </li>
         {:else}
@@ -275,9 +284,8 @@
   .status { flex-basis: 100%; font-size: 0.85rem; color: var(--muted); }
   .status.warning { color: var(--danger); }
   ul { list-style: none; margin: 0; padding: 0.4rem; overflow: auto; flex: 1; }
-  .note { width: 100%; text-align: left; border-color: transparent; background: none; }
+  .note { display: flex; gap: 0.5rem; align-items: center; width: 100%; text-align: left; border-color: transparent; background: none; }
   .note.active { background: var(--panel); border-color: var(--border); }
-  .pending { color: var(--accent); }
   .empty { padding: 0.6rem; }
   main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   main header { display: flex; gap: 0.5rem; align-items: center; padding: 0.7rem 1rem; border-bottom: 1px solid var(--border); }
