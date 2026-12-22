@@ -3,7 +3,9 @@
 COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
-DEBUG_COMPOSE = $(COMPOSE) -f compose.yaml -f compose.debug.yaml
+# The name the debug certificate is issued for: YUZU_HTTPS_HOST from .env, else the hostname.
+DEBUG_HOST = $$(. ./.env && echo "$${YUZU_HTTPS_HOST:-$$(hostname)}")
+DEBUG_COMPOSE = YUZU_HTTPS_HOST="$(DEBUG_HOST)" $(COMPOSE) -f compose.yaml -f compose.debug.yaml
 
 .PHONY: help build up debug rootca down logs status test
 
@@ -29,7 +31,7 @@ up: .env data  ## Build the image and (re)start the container
 debug: .env data  ## Like up, plus HTTPS on the local network (self-signed, debug only)
 	$(DEBUG_COMPOSE) up -d --build
 	@$(DEBUG_COMPOSE) ps
-	@port=$$($(DEBUG_COMPOSE) port caddy 443) && . ./.env && echo "yuzu: https://$$YUZU_HTTPS_HOST:$${port##*:}"
+	@port=$$($(DEBUG_COMPOSE) port caddy 443) && echo "yuzu: https://$(DEBUG_HOST):$${port##*:}"
 	@echo "first time on a client: make rootca, then install yuzu-debug-root.crt on it"
 
 rootca:  ## Export the debug authority's certificate, to install on each client

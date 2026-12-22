@@ -251,7 +251,7 @@ Status: `make up` serves plain HTTP; `make debug` adds HTTPS on top.
  root certificate
 ```
 
-- **The certificate.** No public authority signs for a private address. Caddy creates its own authority (a root certificate, valid 10 years) and uses it to sign a certificate for `YUZU_HTTPS_HOST`, the name or IP address the clients type, set in `.env`. That certificate lasts 12 hours and Caddy renews it on its own.
+- **The certificate.** No public authority signs for a private address. Caddy creates its own authority (a root certificate, valid 10 years) and uses it to sign a certificate for `YUZU_HTTPS_HOST`, the name or IP address the clients type: the machine's hostname, unless `.env` sets another. The certificate is valid for that one only. That certificate lasts 12 hours and Caddy renews it on its own.
 - **On each client, once.** `make rootca` exports the root certificate to `yuzu-debug-root.crt`; installing it on a client makes it trust what Caddy signs. No other setting is needed, and the traffic is encrypted.
 - **The root key.** It stays in the `caddy_data` Docker volume. Whoever holds it can impersonate any site to the clients that trust the root: remove the root from a client that no longer needs it.
 - **Limits.** Every request reaches the server from Caddy's address, so the limit on rejected tokens is shared by all clients. Port 8000 stays published in plain HTTP. This is for debugging only.

@@ -42,7 +42,7 @@ Open <http://localhost:8000> and choose a password: the vault is created on firs
 Browsers only give the webapp access to encryption and to its local storage on a page served from `localhost` or over HTTPS. In production this repository only serves plain HTTP; the two configurations are described in [ARCHITECTURE.md](ARCHITECTURE.md):
 
 - **Local network, for debugging.** One of:
-  - self-signed HTTPS, the way that works from a phone: set `YUZU_HTTPS_HOST` in `.env` to the name or IP address of the server machine, run `make debug` instead of `make up`, then `make rootca` and install `yuzu-debug-root.crt` on the client as a trusted authority, once. Open `https://<YUZU_HTTPS_HOST>:8443`;
+  - self-signed HTTPS, the way that works from a phone: run `make debug` instead of `make up`, then `make rootca` and install `yuzu-debug-root.crt` on the client as a trusted authority, once. Open `https://<server-hostname>:8443`. If the client cannot resolve the hostname, set `YUZU_HTTPS_HOST` in `.env` to the server's IP address: the certificate is only valid for that one name or address;
   - an SSH tunnel: `ssh -N -L 8000:localhost:8000 <server>`, then open `http://localhost:8000`. No browser setting, and nothing travels unprotected;
   - `http://<server-ip>:8000`, after declaring that address as secure in the browser, once:
     - Chrome, Edge (desktop and Android): `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add `http://<server-ip>:8000`, relaunch;
