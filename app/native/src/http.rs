@@ -83,7 +83,7 @@ pub async fn send(client: &Client, policy: Policy, request: Request, body: Vec<u
     if !body.is_empty() {
         builder = builder.body(body);
     }
-    let response = builder.send().await.map_err(|error| error.to_string())?;
+    let response = builder.send().await.map_err(|error| reason(&error))?;
 
     let head = ResponseHead {
         status: response.status().as_u16(),
@@ -95,6 +95,18 @@ pub async fn send(client: &Client, policy: Policy, request: Request, body: Vec<u
     };
     let body = response.bytes().await.map_err(|error| error.to_string())?;
     Ok(frame(&head, &body))
+}
+
+/// Why a request failed, down to its first cause: "error sending request" alone does not
+/// tell a refused connection from an unknown name or a rejected certificate.
+fn reason(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(inner) = cause {
+        text = format!("{text}: {inner}");
+        cause = inner.source();
+    }
+    text
 }
 
 /// One buffer for the whole response: the length of the head (4 bytes, little

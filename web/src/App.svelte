@@ -103,7 +103,7 @@
       await rememberServer(server)
     } catch (e) {
       if (!(e instanceof Offline)) throw e
-      if (server !== serverUrl()) throw new Error(`Server unreachable: ${server}`)
+      if (server !== serverUrl()) throw new Error(`Server unreachable: ${server}${e.reason && ` (${e.reason})`}`)
       const salt = getSetting(SALT_KEY)
       file = await cache.readVaultKey()
       if (!file || !salt) throw new Error('Server unreachable, and no local copy of the vault on this device.')
