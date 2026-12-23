@@ -1,6 +1,11 @@
 // HTTP client for the encrypted file store.
 
-export class Offline extends Error {}
+export class Offline extends Error {
+  /** Why the server could not be reached, when the client knows it. */
+  constructor(message = 'server unreachable', readonly reason = '') {
+    super(message)
+  }
+}
 export class Unauthorized extends Error {}
 
 export interface RemoteFile {
@@ -43,8 +48,9 @@ export class HttpApi implements Api {
         cache: 'no-store',
         headers: { ...init.headers, Authorization: `Bearer ${this.token}` },
       })
-    } catch {
-      throw new Offline('server unreachable')
+    } catch (error) {
+      // an application's Rust side rejects with a plain string
+      throw new Offline('server unreachable', error instanceof Error ? error.message : String(error))
     }
     if (response.status === 401) throw new Unauthorized('access denied by the server')
     if (response.status === 429) throw new Error('Too many attempts: try again in a minute.')
