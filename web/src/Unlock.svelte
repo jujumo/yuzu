@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { appDownloadPath, IS_APP, normalizeServerUrl, serverUrl } from './lib/server'
+  import { appDownloads, IS_APP, type AppDownload, normalizeServerUrl, serverUrl } from './lib/server'
 
   interface Props {
     /** Returns 'create' if the server has no vault yet: the password must then be confirmed. */
@@ -16,16 +16,18 @@
   let busy = $state(false)
   let error = $state('')
 
-  // Webapp only: link to the Windows application, if this server has it.
-  let download = $state<string | null>(null)
+  // Webapp only: links to the installed applications that this server has.
+  let downloads = $state<AppDownload[]>([])
   if (!IS_APP) {
-    const path = appDownloadPath()
-    fetch(path, { method: 'HEAD' })
-      .then((response) => {
-        // a development server answers any address with the webapp's page
-        if (response.ok && response.headers.get('Content-Type')?.includes('zip')) download = path
-      })
-      .catch(() => {})
+    const offered = appDownloads()
+    Promise.all(
+      offered.map((offer) =>
+        fetch(offer.path, { method: 'HEAD' })
+          // a development server answers any address with the webapp's page
+          .then((response) => response.ok && !!response.headers.get('Content-Type')?.includes(offer.type))
+          .catch(() => false),
+      ),
+    ).then((present) => (downloads = offered.filter((_, index) => present[index])))
   }
 
   /** "Create the vault" was the answer of the previous address. */
@@ -105,8 +107,11 @@
   <button class="primary" disabled={busy}>
     {busy ? 'Unlocking…' : creating ? 'Create the vault' : 'Unlock'}
   </button>
-  {#if download}
-    <p class="muted">Works offline: <a href={download} download>Windows application</a></p>
+  {#if downloads.length}
+    <p class="muted">
+      Works offline:
+      {#each downloads as offer, index (offer.path)}{index ? ' · ' : ''}<a href={offer.path} download>{offer.label}</a>{/each}
+    </p>
   {/if}
 </form>
 

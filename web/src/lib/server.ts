@@ -20,10 +20,32 @@ export async function rememberServer(url: string, isApp = IS_APP) {
   if (isApp) await setSetting(SERVER_KEY, url)
 }
 
-/** Where the webapp's server offers the Windows application, if it has it (make app-windows).
- *  The application will call the same address as the page: over plain HTTP, only its debug build can. */
-export function appDownloadPath(protocol = location.protocol): string {
-  return protocol === 'http:' ? '/download/yuzu-windows-debug.zip' : '/download/yuzu-windows.zip'
+export interface AppDownload {
+  label: string
+  path: string
+  /** What the server's Content-Type holds when the file is there. */
+  type: string
+}
+
+/** Where the webapp's server offers the installed applications, if it has them (make app-windows,
+ *  make app-android). An application will call the same address as the page: over plain HTTP, only
+ *  its debug build can. */
+export function appDownloads(protocol = location.protocol): AppDownload[] {
+  const windows = { label: 'Windows application', type: 'zip' }
+  const android = { label: 'Android application', type: 'android' }
+  if (protocol === 'http:') {
+    return [
+      { ...windows, path: '/download/yuzu-windows-debug.zip' },
+      { ...android, path: '/download/yuzu-android-debug.apk' },
+    ]
+  }
+  return [
+    { ...windows, path: '/download/yuzu-windows.zip' },
+    { ...android, path: '/download/yuzu-android.apk' },
+    // The Android application ignores the authorities installed on the phone: behind the
+    // self-signed HTTPS of make debug, it can only reach the server over plain HTTP.
+    { ...android, label: 'Android application for a plain HTTP server', path: '/download/yuzu-android-debug.apk' },
+  ]
 }
 
 /** Turns what the user typed into an origin such as https://notes.example.org. */

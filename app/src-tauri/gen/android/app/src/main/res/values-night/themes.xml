@@ -1,0 +1,7 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Base application theme. -->
+    <style name="Theme.yuzu" parent="Theme.Material3.DayNight.NoActionBar">
+        <!-- The webapp's background (web/src/app.css), behind the system bars. -->
+        <item name="android:windowBackground">@color/yuzu_background</item>
+    </style>
+</resources>

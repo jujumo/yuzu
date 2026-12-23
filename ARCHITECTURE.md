@@ -4,7 +4,7 @@ Yuzu is a vault of Markdown notes encrypted on the client. This document first d
 
 For the reasons behind these choices, the technologies, the cost estimate and the risks, see [docs/estimation.md](docs/estimation.md).
 
-Status: the server, the webapp and the Windows client exist as a prototype. The Android client is planned. In production this repository only serves plain HTTP: HTTPS comes from a reverse proxy deployed separately. For debugging on the local network, `make debug` adds HTTPS with a self-signed authority.
+Status: the server, the webapp, the Windows client and the Android client exist as a prototype. In production this repository only serves plain HTTP: HTTPS comes from a reverse proxy deployed separately. For debugging on the local network, `make debug` adds HTTPS with a self-signed authority.
 
 ## Common architecture
 
@@ -318,7 +318,8 @@ In this configuration a note is protected twice on the network: by the HTTPS tun
   - Android, Windows: allowed in debug builds only.
 - **Self-signed HTTPS on the local network (`make debug`)**
   - Webapp: Caddy's root certificate installed in the browser or the system.
-  - Android, Windows: allowed in debug builds only.
+  - Windows: Caddy's root certificate installed in the system.
+  - Android: not possible, the application ignores the certificates installed on the phone. Use plain HTTP with the debug build.
 - **Biometric unlock**
   - Webapp: none, password only.
   - Android: fingerprint, through the Keystore.
@@ -384,36 +385,47 @@ Browser                              Reverse proxy                 yuzu_server
 
 ## Android client
 
-Status: planned.
+Status: prototype, without biometrics. It has been tried in an emulator (Android 16), not yet on a phone.
 
-The shared core is packaged with Capacitor into an APK. The code runs from the application, not from the server.
+Same shell as the Windows client: [Tauri](https://tauri.app). The shared core is bundled in an APK and runs in the webview that Android provides, next to the same Rust code, which writes the cache and sends the requests. The code is in `app/`; the Android project that wraps it is in `app/src-tauri/gen/android`.
 
 ```
  Android device                                     Server machine
 ┌─────────────────────────────────────┐
-│ Yuzu app (APK)                      │            a) ┌─────────────┐
-│  · shared core, bundled             │   HTTP(S)     │ yuzu_server │
-│                                     │ ◄────────►    └─────────────┘
-│ Private folder: cache of encrypted  │ /api only  b) ┌───────┐   ┌─────────────┐
-│  files, including vault-key.age     │               │ proxy │ ◄►│ yuzu_server │
-│ Keystore: key unlocked by           │               └───────┘   └─────────────┘
-│  fingerprint                        │
+│ Yuzu app (APK)                      │
+│ ┌─────────────────────────────────┐ │
+│ │ Webview: shared core, bundled   │ │
+│ └──────┬───────────────────┬──────┘ │
+│  cache │ files             │ HTTP   │
+│ ┌──────▼───────────────────▼──────┐ │            a) ┌─────────────┐
+│ │ Rust: writes the cache,         │ │   HTTP(S)     │ yuzu_server │
+│ │  sends the requests             │ │ ◄────────►    └─────────────┘
+│ └──────┬──────────────────────────┘ │ /api only  b) ┌───────┐   ┌─────────────┐
+│ Private folder: cache of encrypted  │               │ proxy │ ◄►│ yuzu_server │
+│  files, including vault-key.age     │               └───────┘   └─────────────┘
+│ Keystore: key unlocked by           │
+│  fingerprint (not done yet)         │
 └─────────────────────────────────────┘
 ```
 
+- **Build.** `make android-sdk` downloads, once and without root, what the build needs (a JDK, the Android SDK and NDK, the Tauri CLI: about 3.5 GB in `app/toolchain/android`); it accepts the Android SDK licenses. Then `make app-android` builds `app/dist/yuzu-android.apk`, and `make app-android-debug` the variant that accepts plain HTTP. `make up` and `make debug` build both when the tools are there. The APK is for arm64 phones, Android 7 or later.
+- **Signature.** Android only installs a signed application, and only updates one signed with the same key. The first build creates that key in `app/android.keystore`, which is not in the repository: keep a copy. With another key, the application must be uninstalled before the new one is installed, which loses the changes that were not synced.
+- **Download.** As for Windows: the server serves the APK under `/download` and the webapp's unlock screen links to it. Over HTTPS the page offers both variants, because the page of `make debug` is in HTTPS while the application can only reach that server over plain HTTP (see configuration a). Android asks to allow installing from the browser, the first time.
 - **Code.** It is in the APK: the server cannot replace it. Updates come from a new APK.
 - **Offline.** `vault-key.age` and the notes are in the cache, so the vault opens without the server. Sync runs when the server is reachable again.
-- **Cache.** Stored in the application's private folder, which Android does not evict, unlike a browser's storage.
-- **Configuration a).** Android applications refuse plain HTTP by default, and ignore the authorities the user installed. A debug build allows both; the release build only accepts HTTPS from a public authority.
-- **Configuration b).** Nothing specific, as long as the proxy's certificate is signed by a public authority.
-- **Biometrics.** The vault key is stored encrypted with a Keystore key that the fingerprint unlocks. The password remains the fallback.
-- **Open point.** The app's pages do not come from the server, so the server must accept requests from another origin (CORS), or the app must send its requests through Capacitor's native HTTP layer.
+- **Cache.** Stored in the application's private folder, written by the same code as on Windows. Android does not evict it, unlike a browser's storage; uninstalling the application removes it.
+- **Requests from another origin.** As on Windows, the Rust side sends them: the server needs no change.
+- **Configuration a).** The debug build accepts plain HTTP: `http://<server-ip>:8000`. Neither build trusts the authorities installed on the phone: certificates are checked against a list of public authorities built in the application, because the Rust side cannot read Android's own list. So the self-signed HTTPS of `make debug` does not work with the application, only with the phone's browser.
+- **Configuration b).** Nothing specific, as long as the proxy's certificate is signed by a public authority. Not tried yet.
+- **Bytes between the webview and Rust.** An Android webview cannot hand a raw body to the application: bytes travel as JSON arrays of numbers, several times their size. Fine for notes of a few kilobytes; slow for a note close to the 8 MB limit.
+- **Screen.** The interface is the webapp's, not designed for a phone: it is usable, with small buttons, and a note's title is cut short when the bar above it is full.
+- **Biometrics.** Planned: the vault key stored encrypted with a Keystore key that the fingerprint unlocks. The password remains the fallback.
 
 ## Windows client
 
 Status: prototype, without biometrics and without an installer. It has been built, not yet tried on a PC.
 
-Same principle as Android: the shared core is bundled in an installed application. The shell is [Tauri](https://tauri.app): the shared core runs in the webview that Windows provides (WebView2), next to a small Rust program that does what a webview cannot. The code is in `app/`.
+Same principle and same shell as Android: the shared core is bundled in an installed application. The shell is [Tauri](https://tauri.app): the shared core runs in the webview that Windows provides (WebView2), next to a small Rust program that does what a webview cannot. The code is in `app/`.
 
 ```
  Windows PC                                         Server machine

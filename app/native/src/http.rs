@@ -52,7 +52,8 @@ impl Policy {
     }
 }
 
-/// Certificates are checked against the authorities the system trusts.
+/// Certificates are checked against the authorities the system trusts; on Android, against
+/// the public ones built in the application (see Cargo.toml).
 pub fn client() -> Result<Client, String> {
     Client::builder()
         .connect_timeout(Duration::from_secs(10))
