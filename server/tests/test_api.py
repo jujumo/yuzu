@@ -131,11 +131,13 @@ def test_downloads_are_served_without_a_token(tmp_path):
     downloads = tmp_path / 'downloads'
     downloads.mkdir()
     (downloads / 'yuzu-windows.zip').write_bytes(b'zip')
+    (downloads / 'yuzu-android.apk').write_bytes(b'apk')
     static = tmp_path / 'static'
     static.mkdir()
     (static / 'index.html').write_text('webapp')
     client = TestClient(create_app(tmp_path / 'data', static, downloads))
     assert client.get('/download/yuzu-windows.zip').content == b'zip'
     assert client.head('/download/yuzu-windows.zip').headers['content-type'] == 'application/zip'
+    assert client.head('/download/yuzu-android.apk').headers['content-type'] == 'application/vnd.android.package-archive'
     assert client.head('/download/missing.zip').status_code == 404  # not the webapp's page
     assert client.get('/').text == 'webapp'

@@ -7,7 +7,8 @@ COMPOSE ?= docker compose
 DEBUG_HOST = $$(. ./.env && echo "$${YUZU_HTTPS_HOST:-$$(hostname)}")
 DEBUG_COMPOSE = YUZU_HTTPS_HOST="$(DEBUG_HOST)" $(COMPOSE) -f compose.yaml -f compose.debug.yaml
 
-.PHONY: help build up debug rootca down logs status test apps mingw app-windows app-windows-debug
+.PHONY: help build up debug rootca down logs status test apps mingw app-windows app-windows-debug \
+	android-sdk app-android app-android-debug
 
 help:  ## Show this help
 	@grep -E '^[a-z.-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-18s %s\n", $$1, $$2}'
@@ -81,26 +82,38 @@ mingw:
 WIN_TARGET = x86_64-pc-windows-gnu
 WIN_RELEASE = app/target/$(WIN_TARGET)/release
 # The two variants: the webapp is built in WEB_MODE, the shell with FEATURES.
-VARIANTS = windows windows-debug
+WIN_VARIANTS = windows windows-debug
+ANDROID_VARIANTS = android android-debug
+VARIANTS = $(WIN_VARIANTS) $(ANDROID_VARIANTS)
 WEB_MODE_windows = production
 FEATURES_windows = custom-protocol
 WEB_MODE_windows-debug = debug
 FEATURES_windows-debug = custom-protocol,allow-http
+WEB_MODE_android = production
+FEATURES_android =
+WEB_MODE_android-debug = debug
+FEATURES_android-debug = allow-http
 
 # What each variant is made from: it is built again only when one of these files changes.
 WEB_SOURCES := $(shell find web/src -type f) web/index.html web/package.json web/package-lock.json \
 	web/vite.config.ts web/svelte.config.js web/tsconfig.json
 APP_SOURCES := app/Cargo.toml app/Cargo.lock \
-	$(shell find app/native app/src-tauri -type f -not -path 'app/src-tauri/gen/*')
+	$(shell find app/native app/src-tauri -type f -not -path 'app/src-tauri/gen/*') \
+	$(shell git ls-files app/src-tauri/gen/android 2>/dev/null)
 
-# Part of up and debug. Both variants: the webapp links to one or the other, depending on
-# whether it is opened in HTTPS or in plain HTTP. Without the tools to build them, the
-# server starts all the same and the webapp shows no link.
+# Part of up and debug. Both variants of each application: the webapp links to one or the
+# other, depending on whether it is opened in HTTPS or in plain HTTP. Without the tools to
+# build an application, the server starts all the same and the webapp does not link to it.
 apps: app/dist
 	@if command -v cargo >/dev/null && { command -v x86_64-w64-mingw32-gcc >/dev/null || command -v apt-get >/dev/null; }; then \
 		$(MAKE) --no-print-directory app-windows app-windows-debug; \
 	else \
 		echo "Windows application not built: it needs Rust and MinGW (see the Makefile). The webapp will not link to it."; \
+	fi
+	@if command -v cargo >/dev/null && [ -x $(ANDROID_TAURI) ]; then \
+		$(MAKE) --no-print-directory app-android app-android-debug; \
+	else \
+		echo "Android application not built: run make android-sdk first. The webapp will not link to it."; \
 	fi
 
 app-windows: app/dist/yuzu-windows.zip  ## Build the Windows application, for an HTTPS server; the webapp then links to it
@@ -114,10 +127,63 @@ $(VARIANTS:%=web/dist-app-%/index.html): web/dist-app-%/index.html: $(WEB_SOURCE
 	@touch $@
 
 # TAURI_CONFIG is merged into tauri.conf.json: it points the shell at its variant's webapp.
-$(VARIANTS:%=app/dist/yuzu-%.zip): app/dist/yuzu-%.zip: web/dist-app-%/index.html $(APP_SOURCES) Makefile | app/dist mingw
+$(WIN_VARIANTS:%=app/dist/yuzu-%.zip): app/dist/yuzu-%.zip: web/dist-app-%/index.html $(APP_SOURCES) Makefile | app/dist mingw
 	cd app && TAURI_CONFIG='{"build":{"frontendDist":"../../web/dist-app-$*"}}' \
 		cargo build -p yuzu --release --target $(WIN_TARGET) --features $(FEATURES_$*)
 	@mkdir -p app/dist/yuzu-$*
 	@cp $(WIN_RELEASE)/yuzu.exe $(WIN_RELEASE)/WebView2Loader.dll app/dist/yuzu-$*/
 	@cd app/dist && rm -f yuzu-$*.zip && zip -qr yuzu-$*.zip yuzu-$*
+	@echo "built: $@, which the webapp links to on its unlock screen"
+
+# The Android application is built with the Android SDK and NDK, a JDK that Gradle accepts
+# and the Tauri CLI. None of them is installed by `make up`: `make android-sdk` downloads
+# them, once (about 3.5 GB), without root. ANDROID_TOOLCHAIN may point at a copy shared by
+# several working copies.
+ANDROID_TOOLCHAIN ?= $(CURDIR)/app/toolchain/android
+ANDROID_JDK_URL = https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz
+ANDROID_CMDLINE_URL = https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip
+ANDROID_NDK_VERSION = 28.2.13676358
+ANDROID_PACKAGES = platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;$(ANDROID_NDK_VERSION)
+ANDROID_SDK = $(ANDROID_TOOLCHAIN)/sdk
+ANDROID_SDKMANAGER = $(ANDROID_SDK)/cmdline-tools/latest/bin/sdkmanager
+ANDROID_TAURI = $(ANDROID_TOOLCHAIN)/cargo/bin/cargo-tauri
+ANDROID_ENV = JAVA_HOME=$(ANDROID_TOOLCHAIN)/jdk ANDROID_HOME=$(ANDROID_SDK) \
+	NDK_HOME=$(ANDROID_SDK)/ndk/$(ANDROID_NDK_VERSION) PATH="$(ANDROID_TOOLCHAIN)/cargo/bin:$$PATH"
+
+android-sdk:  ## Download what the Android application is built with (about 3.5 GB); accepts the Android SDK licenses
+	@mkdir -p $(ANDROID_TOOLCHAIN)/jdk $(ANDROID_SDK)/cmdline-tools
+	@[ -x $(ANDROID_TOOLCHAIN)/jdk/bin/java ] || { echo "downloading the JDK"; \
+		curl -fsSL "$(ANDROID_JDK_URL)" | tar -xz -C $(ANDROID_TOOLCHAIN)/jdk --strip-components 1; }
+	@[ -x $(ANDROID_SDKMANAGER) ] || { echo "downloading the Android command-line tools"; \
+		curl -fsSL -o $(ANDROID_TOOLCHAIN)/cmdline-tools.zip "$(ANDROID_CMDLINE_URL)" && \
+		unzip -q -o $(ANDROID_TOOLCHAIN)/cmdline-tools.zip -d $(ANDROID_SDK)/cmdline-tools && \
+		rm -rf $(ANDROID_SDK)/cmdline-tools/latest $(ANDROID_TOOLCHAIN)/cmdline-tools.zip && \
+		mv $(ANDROID_SDK)/cmdline-tools/cmdline-tools $(ANDROID_SDK)/cmdline-tools/latest; }
+	@yes | $(ANDROID_ENV) $(ANDROID_SDKMANAGER) --licenses >/dev/null
+	$(ANDROID_ENV) $(ANDROID_SDKMANAGER) --install $(ANDROID_PACKAGES:%="%") | grep -v '^\[' || true
+	rustup target add aarch64-linux-android
+	@[ -x $(ANDROID_TAURI) ] || cargo install tauri-cli --version '^2' --locked --root $(ANDROID_TOOLCHAIN)/cargo
+	@echo "ready: make app-android, make app-android-debug"
+
+app-android: app/dist/yuzu-android.apk  ## Build the Android application, for an HTTPS server; the webapp then links to it
+app-android-debug: app/dist/yuzu-android-debug.apk  ## Same, for a server in plain HTTP
+
+# The key the applications are signed with. Keep a copy: Android refuses an update signed
+# with another key, until the application is uninstalled.
+ANDROID_KEYSTORE ?= $(CURDIR)/app/android.keystore
+$(ANDROID_KEYSTORE):
+	$(ANDROID_TOOLCHAIN)/jdk/bin/keytool -genkeypair -keystore $@ -storepass yuzu-android -alias yuzu \
+		-keyalg RSA -keysize 3072 -validity 36500 -dname "CN=yuzu"
+	@echo "signing key created: $@ (keep a copy of it)"
+
+# Phones are arm64. x86_64 is for an emulator on a PC.
+ANDROID_ABI ?= aarch64
+ANDROID_APK = app/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
+
+# Both variants are built in the same place, one after the other.
+$(ANDROID_VARIANTS:%=app/dist/yuzu-%.apk): app/dist/yuzu-%.apk: web/dist-app-%/index.html $(APP_SOURCES) Makefile | app/dist $(ANDROID_KEYSTORE)
+	@[ -x $(ANDROID_TAURI) ] || { echo "the Android tools are missing: run make android-sdk first"; exit 1; }
+	cd app && $(ANDROID_ENV) YUZU_KEYSTORE=$(ANDROID_KEYSTORE) cargo tauri android build --ci --apk --target $(ANDROID_ABI) \
+		--config '{"build":{"frontendDist":"../../web/dist-app-$*"}}' $(if $(FEATURES_$*),--features $(FEATURES_$*))
+	@cp $(ANDROID_APK) $@
 	@echo "built: $@, which the webapp links to on its unlock screen"

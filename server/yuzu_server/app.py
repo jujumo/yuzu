@@ -4,6 +4,7 @@ import binascii
 import hashlib
 import hmac
 import logging
+import mimetypes
 import time
 from collections import defaultdict, deque
 from pathlib import Path
@@ -149,6 +150,8 @@ def create_app(data_dir: Path, static_dir: Optional[Path] = None, downloads_dir:
 
     # The installed applications, for the webapp to offer them. Nothing secret: no token.
     if downloads_dir is not None:
+        # Not a type every Python knows; Android only offers to install a file that has it.
+        mimetypes.add_type('application/vnd.android.package-archive', '.apk')
         app.mount('/download', StaticFiles(directory=downloads_dir), name='downloads')
     if static_dir is not None:
         app.mount('/', StaticFiles(directory=static_dir, html=True), name='webapp')

@@ -26,8 +26,7 @@ File-by-file encryption (the approach of Cryptomator or gocryptfs) gives the sam
 | Markdown rendering | markdown-it (GFM tables) + DOMPurify | MIT / Apache-2.0 |
 | Crypto | age format (X25519, scrypt, ChaCha20-Poly1305) via `age-encryption` | BSD-3-Clause |
 | Webapp local storage | OPFS (Origin Private File System) | W3C standard |
-| Android shell | Capacitor, Filesystem plugin | MIT |
-| Windows shell | Tauri 2 (WebView2 + Rust) | MIT / Apache-2.0 |
+| Android and Windows shells | Tauri 2 (system webview + Rust) | MIT / Apache-2.0 |
 | Biometrics | Android: Keystore + BiometricPrompt; Windows: Windows Hello (mechanism depends on the shell; WebAuthn PRF is a candidate) | AOSP / W3C standard |
 | Server | Python, FastAPI, file system | MIT |
 | Tests | Vitest, Playwright, pytest | MIT / Apache-2.0 |
@@ -47,7 +46,7 @@ File-by-file encryption (the approach of Cryptomator or gocryptfs) gives the sam
 | Server: file store, conditional writes, password access, Docker image | 2 – 3 |
 | Sync: cache updates, pending changes, conflict dialog | 3 – 5 |
 | Password locking and automatic locking | 1 – 2 |
-| Android client: Capacitor, native storage, signed APK | 3 – 5 |
+| Android client: native shell, storage, signed APK | 3 – 5 |
 | Windows client: native shell, storage, installer | 3 – 5 |
 | End-to-end tests on several devices | 3 – 5 |
 | Synology / Debian deployment, HTTPS, backup, docs | 1 – 2 |

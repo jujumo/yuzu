@@ -12,4 +12,5 @@ yuzu-debug-root.crt
 app/target/
 app/dist/
 app/toolchain/
-app/src-tauri/gen/
+app/src-tauri/gen/schemas/
+app/android.keystore

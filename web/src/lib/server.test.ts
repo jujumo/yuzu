@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appDownloadPath, normalizeServerUrl, rememberServer, serverUrl } from './server'
+import { appDownloads, normalizeServerUrl, rememberServer, serverUrl } from './server'
 
 describe('serverUrl', () => {
   beforeEach(() => {
@@ -48,9 +48,17 @@ describe('normalizeServerUrl', () => {
   })
 })
 
-describe('appDownloadPath', () => {
-  it('offers the build that can call the address the page came from', () => {
-    expect(appDownloadPath('https:')).toBe('/download/yuzu-windows.zip')
-    expect(appDownloadPath('http:')).toBe('/download/yuzu-windows-debug.zip')
+describe('appDownloads', () => {
+  const paths = (protocol: string) => appDownloads(protocol).map((offer) => offer.path)
+
+  it('offers the builds that can call the address the page came from', () => {
+    expect(paths('http:')).toEqual(['/download/yuzu-windows-debug.zip', '/download/yuzu-android-debug.apk'])
+    expect(paths('https:').slice(0, 2)).toEqual(['/download/yuzu-windows.zip', '/download/yuzu-android.apk'])
+  })
+
+  it('over HTTPS, also offers the Android build for plain HTTP, under another label', () => {
+    const [, android, plain] = appDownloads('https:')
+    expect(plain.path).toBe('/download/yuzu-android-debug.apk')
+    expect(plain.label).not.toBe(android.label)
   })
 })
