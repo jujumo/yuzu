@@ -65,11 +65,8 @@ pub fn run() {
             // Local, not roaming: a cache, that each device fills from the server.
             // On Android, the application's private folder.
             let dir = app.path().app_local_data_dir()?.join("vault");
-            app.manage(Native {
-                store: Store::open(dir)?,
-                client: http::client()?,
-                policy: http::Policy::of_this_build(),
-            });
+            let policy = http::Policy::of_this_build();
+            app.manage(Native { store: Store::open(dir)?, client: http::client(policy)?, policy });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![store_read, store_write, store_remove, http_request])

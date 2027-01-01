@@ -14,10 +14,14 @@ serde_json = "1"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "macros", "net", "io-util"] }
+# A self-signed HTTPS server, for the test of the certificate check.
+rcgen = { version = "0.13", default-features = false, features = ["ring"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 
 # Certificates are checked against the authorities the system trusts. Android keeps them
 # where only Java code reads them: there, against the public authorities built in the
-# application (Mozilla's list), which leaves out the ones the user installed.
+# application (Mozilla's list), which leaves out the ones the user installed. The builds
+# that accept plain HTTP do not check them there (see Policy in http.rs).
 [target.'cfg(not(target_os = "android"))'.dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 

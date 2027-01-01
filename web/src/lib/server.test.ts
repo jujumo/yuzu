@@ -66,7 +66,7 @@ describe('appDownloads', () => {
     ])
   })
 
-  it('over HTTPS, also offers the Android build for plain HTTP, under another label', () => {
+  it('over HTTPS, also offers the Android debug build, under another label', () => {
     const [, android, , , plain] = appDownloads('https:')
     expect(plain.path).toBe('/download/yuzu-android-debug.apk')
     expect(plain.label).not.toBe(android.label)

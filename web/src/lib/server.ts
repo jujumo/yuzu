@@ -50,8 +50,9 @@ export function appDownloads(protocol = location.protocol): AppDownload[] {
     { ...appImage, path: '/download/yuzu-linux.AppImage' },
     { ...program, path: '/download/yuzu-linux.tar.gz' },
     // The Android application ignores the authorities installed on the phone: behind the
-    // self-signed HTTPS of make debug, it can only reach the server over plain HTTP.
-    { ...android, label: 'Android application for a plain HTTP server', path: '/download/yuzu-android-debug.apk' },
+    // self-signed HTTPS of make debug, only its debug build, which does not check the
+    // certificate, can reach the server.
+    { ...android, label: 'Android application for a self-signed or plain HTTP server', path: '/download/yuzu-android-debug.apk' },
   ]
 }
 
