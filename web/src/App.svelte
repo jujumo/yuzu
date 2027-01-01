@@ -2,6 +2,7 @@
   import ConflictDialog, { type ConflictChoice } from './ConflictDialog.svelte'
   import Editor from './Editor.svelte'
   import Markdown from './Markdown.svelte'
+  import { ago } from './lib/ago'
   import SyncIcon, { type SyncState } from './SyncIcon.svelte'
   import Unlock from './Unlock.svelte'
   import { HttpApi, Offline, Unauthorized, type Api } from './lib/api'
@@ -41,6 +42,14 @@
   let draft = $state<string | null>(null) // non-null = editing mode
   let status = $state<Outcome | 'syncing'>('ok')
   let conflict = $state<PendingConflict | null>(null)
+  /** When the last sync succeeded, remembered between launches, and the clock its age is shown against. */
+  const SYNCED_AT_KEY = 'yuzu.syncedAt'
+  let syncedAt = $state<number | null>(null)
+  let now = $state(Date.now())
+  $effect(() => {
+    const timer = setInterval(() => (now = Date.now()), 30_000)
+    return () => clearInterval(timer)
+  })
   let error = $state('')
 
   /** Debug tools: in development (npm run dev) and in debug builds (make debug). */
@@ -97,6 +106,7 @@
       if (!cached || !sameBytes(cached, file)) {
         if (!create) confirmDiscard(cache)
         await cache.clear() // the cache belonged to another vault
+        await setSetting(SYNCED_AT_KEY, '')
         await cache.writeVaultKey(file)
       }
       // only now: until here, the cache belongs to the previous server
@@ -118,6 +128,7 @@
       resolve: (info) => askUser(vault, info),
       makeCopy: async (data) => vault.encrypt(withTitleSuffix(await vault.decrypt(data), '(conflicted copy)')),
     })
+    syncedAt = Number(getSetting(SYNCED_AT_KEY)) || null
     session = { api, cache, vault, sync }
     await synchronize()
     return 'ok'
@@ -175,6 +186,11 @@
       const outcome = await job(current)
       if (session !== current) return
       status = outcome
+      if (outcome === 'ok') {
+        syncedAt = now = Date.now()
+        // not remembered if this fails: the sync itself succeeded
+        await setSetting(SYNCED_AT_KEY, String(syncedAt)).catch(() => {})
+      }
     } catch (e) {
       status = 'offline'
       error = e instanceof Error ? e.message : String(e)
@@ -278,9 +294,9 @@
       <footer>
         <span class={['status', (status === 'offline' || status === 'conflict') && 'warning']}>
           {#if status === 'syncing'}Syncing…
-          {:else if status === 'offline'}Server unreachable
+          {:else if status === 'offline'}Server unreachable{#if syncedAt !== null}, synced {ago(syncedAt, now)}{/if}
           {:else if status === 'conflict'}Conflict to resolve
-          {:else}Synced{/if}
+          {:else}Synced{#if syncedAt !== null}&nbsp;{ago(syncedAt, now)}{/if}{/if}
           {#if pendingCount && status !== 'syncing'}· {pendingCount} pending{/if}
         </span>
         <button onclick={synchronize} disabled={status === 'syncing' || draft !== null}>Sync</button>
