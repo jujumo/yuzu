@@ -68,7 +68,8 @@
   async function unlock(password: string, create: boolean, server: string): Promise<'ok' | 'create'> {
     const api = new HttpApi(server, platformFetch)
     const cache = await Cache.open(await openBackend())
-    navigator.storage.persist?.().catch(() => {})
+    // For the webapp's cache. The Linux application's webview has no navigator.storage; its cache is on disk.
+    navigator.storage?.persist?.().catch(() => {})
 
     let file: Uint8Array | null
     let identity: string
