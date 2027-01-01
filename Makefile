@@ -169,12 +169,18 @@ app-android: app/dist/yuzu-android.apk  ## Build the Android application, for an
 app-android-debug: app/dist/yuzu-android-debug.apk  ## Same, for a server in plain HTTP
 
 # The key the applications are signed with. Keep a copy: Android refuses an update signed
-# with another key, until the application is uninstalled.
+# with another key, until the application is uninstalled. Its password is not in the
+# repository: it comes from the environment, else from ANDROID_KEYSTORE_PASS in .env.
 ANDROID_KEYSTORE ?= $(CURDIR)/app/android.keystore
+ANDROID_KEYSTORE_PASS ?= $(shell [ -f .env ] && . ./.env && printf %s "$$ANDROID_KEYSTORE_PASS")
+export ANDROID_KEYSTORE_PASS
+ANDROID_NEEDS_PASS = [ -n "$$ANDROID_KEYSTORE_PASS" ] || { \
+	echo "ANDROID_KEYSTORE_PASS is not set: choose a password (6 characters or more) and put it in .env"; exit 1; }
 $(ANDROID_KEYSTORE):
-	$(ANDROID_TOOLCHAIN)/jdk/bin/keytool -genkeypair -keystore $@ -storepass yuzu-android -alias yuzu \
+	@$(ANDROID_NEEDS_PASS)
+	$(ANDROID_TOOLCHAIN)/jdk/bin/keytool -genkeypair -keystore $@ -storepass:env ANDROID_KEYSTORE_PASS -alias yuzu \
 		-keyalg RSA -keysize 3072 -validity 36500 -dname "CN=yuzu"
-	@echo "signing key created: $@ (keep a copy of it)"
+	@echo "signing key created: $@ (keep a copy of it, and of its password)"
 
 # Phones are arm64. x86_64 is for an emulator on a PC.
 ANDROID_ABI ?= aarch64
@@ -183,6 +189,7 @@ ANDROID_APK = app/src-tauri/gen/android/app/build/outputs/apk/universal/release/
 # Both variants are built in the same place, one after the other.
 $(ANDROID_VARIANTS:%=app/dist/yuzu-%.apk): app/dist/yuzu-%.apk: web/dist-app-%/index.html $(APP_SOURCES) Makefile | app/dist $(ANDROID_KEYSTORE)
 	@[ -x $(ANDROID_TAURI) ] || { echo "the Android tools are missing: run make android-sdk first"; exit 1; }
+	@$(ANDROID_NEEDS_PASS)
 	cd app && $(ANDROID_ENV) YUZU_KEYSTORE=$(ANDROID_KEYSTORE) cargo tauri android build --ci --apk --target $(ANDROID_ABI) \
 		--config '{"build":{"frontendDist":"../../web/dist-app-$*"}}' $(if $(FEATURES_$*),--features $(FEATURES_$*))
 	@cp $(ANDROID_APK) $@
