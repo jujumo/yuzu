@@ -165,8 +165,11 @@ ANDROID_NDK_VERSION = 28.2.13676358
 ANDROID_PACKAGES = platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;$(ANDROID_NDK_VERSION)
 ANDROID_SDK = $(ANDROID_TOOLCHAIN)/sdk
 ANDROID_SDKMANAGER = $(ANDROID_SDK)/cmdline-tools/latest/bin/sdkmanager
-ANDROID_ENV = JAVA_HOME=$(ANDROID_TOOLCHAIN)/jdk ANDROID_HOME=$(ANDROID_SDK) \
-	NDK_HOME=$(ANDROID_SDK)/ndk/$(ANDROID_NDK_VERSION) PATH="$(TAURI_ROOT)/bin:$$PATH"
+# Every name a machine may already point at another SDK with: Gradle refuses two different ones.
+ANDROID_NDK = $(ANDROID_SDK)/ndk/$(ANDROID_NDK_VERSION)
+ANDROID_ENV = JAVA_HOME=$(ANDROID_TOOLCHAIN)/jdk ANDROID_HOME=$(ANDROID_SDK) ANDROID_SDK_ROOT=$(ANDROID_SDK) \
+	NDK_HOME=$(ANDROID_NDK) ANDROID_NDK_HOME=$(ANDROID_NDK) ANDROID_NDK_ROOT=$(ANDROID_NDK) \
+	PATH="$(TAURI_ROOT)/bin:$$PATH"
 
 # Changes when what android-sdk downloads does: what a cache of ANDROID_TOOLCHAIN is named after.
 android-toolchain-id:
