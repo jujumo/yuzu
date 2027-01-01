@@ -8,7 +8,8 @@ DEBUG_HOST = $$(. ./.env && echo "$${YUZU_HTTPS_HOST:-$$(hostname)}")
 DEBUG_COMPOSE = YUZU_HTTPS_HOST="$(DEBUG_HOST)" $(COMPOSE) -f compose.yaml -f compose.debug.yaml
 
 .PHONY: help build up debug rootca down logs status test apps mingw app-windows app-windows-debug \
-	android-sdk app-android app-android-debug
+	tauri-cli android-sdk android-toolchain-id app-android app-android-debug \
+	linux-deps app-linux app-linux-debug
 
 help:  ## Show this help
 	@grep -E '^[a-z.-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-18s %s\n", $$1, $$2}'
@@ -84,7 +85,8 @@ WIN_RELEASE = app/target/$(WIN_TARGET)/release
 # The two variants: the webapp is built in WEB_MODE, the shell with FEATURES.
 WIN_VARIANTS = windows windows-debug
 ANDROID_VARIANTS = android android-debug
-VARIANTS = $(WIN_VARIANTS) $(ANDROID_VARIANTS)
+LINUX_VARIANTS = linux linux-debug
+VARIANTS = $(WIN_VARIANTS) $(ANDROID_VARIANTS) $(LINUX_VARIANTS)
 WEB_MODE_windows = production
 FEATURES_windows = custom-protocol
 WEB_MODE_windows-debug = debug
@@ -93,6 +95,10 @@ WEB_MODE_android = production
 FEATURES_android =
 WEB_MODE_android-debug = debug
 FEATURES_android-debug = allow-http
+WEB_MODE_linux = production
+FEATURES_linux =
+WEB_MODE_linux-debug = debug
+FEATURES_linux-debug = allow-http
 
 # What each variant is made from: it is built again only when one of these files changes.
 WEB_SOURCES := $(shell find web/src -type f) web/index.html web/package.json web/package-lock.json \
@@ -110,10 +116,15 @@ apps: app/dist
 	else \
 		echo "Windows application not built: it needs Rust and MinGW (see the Makefile). The webapp will not link to it."; \
 	fi
-	@if command -v cargo >/dev/null && [ -x $(ANDROID_TAURI) ]; then \
+	@if command -v cargo >/dev/null && [ -x $(TAURI) ] && [ -x $(ANDROID_SDKMANAGER) ]; then \
 		$(MAKE) --no-print-directory app-android app-android-debug; \
 	else \
 		echo "Android application not built: run make android-sdk first. The webapp will not link to it."; \
+	fi
+	@if command -v cargo >/dev/null && [ -x $(TAURI) ] && $(LINUX_HAS_DEPS); then \
+		$(MAKE) --no-print-directory app-linux app-linux-debug; \
+	else \
+		echo "Linux application not built: run make linux-deps and make tauri-cli first. The webapp will not link to it."; \
 	fi
 
 app-windows: app/dist/yuzu-windows.zip  ## Build the Windows application, for an HTTPS server; the webapp then links to it
@@ -135,6 +146,14 @@ $(WIN_VARIANTS:%=app/dist/yuzu-%.zip): app/dist/yuzu-%.zip: web/dist-app-%/index
 	@cd app/dist && rm -f yuzu-$*.zip && zip -qr yuzu-$*.zip yuzu-$*
 	@echo "built: $@, which the webapp links to on its unlock screen"
 
+# The Tauri CLI builds the Android and Linux applications. TAURI_ROOT may point at a copy
+# shared by several working copies.
+TAURI_ROOT ?= $(CURDIR)/app/toolchain/tauri
+TAURI = $(TAURI_ROOT)/bin/cargo-tauri
+
+tauri-cli:  ## Install the Tauri CLI, which builds the Android and Linux applications (no root needed)
+	@[ -x $(TAURI) ] || cargo install tauri-cli --version '^2' --locked --root $(TAURI_ROOT)
+
 # The Android application is built with the Android SDK and NDK, a JDK that Gradle accepts
 # and the Tauri CLI. None of them is installed by `make up`: `make android-sdk` downloads
 # them, once (about 3.5 GB), without root. ANDROID_TOOLCHAIN may point at a copy shared by
@@ -146,11 +165,14 @@ ANDROID_NDK_VERSION = 28.2.13676358
 ANDROID_PACKAGES = platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;$(ANDROID_NDK_VERSION)
 ANDROID_SDK = $(ANDROID_TOOLCHAIN)/sdk
 ANDROID_SDKMANAGER = $(ANDROID_SDK)/cmdline-tools/latest/bin/sdkmanager
-ANDROID_TAURI = $(ANDROID_TOOLCHAIN)/cargo/bin/cargo-tauri
 ANDROID_ENV = JAVA_HOME=$(ANDROID_TOOLCHAIN)/jdk ANDROID_HOME=$(ANDROID_SDK) \
-	NDK_HOME=$(ANDROID_SDK)/ndk/$(ANDROID_NDK_VERSION) PATH="$(ANDROID_TOOLCHAIN)/cargo/bin:$$PATH"
+	NDK_HOME=$(ANDROID_SDK)/ndk/$(ANDROID_NDK_VERSION) PATH="$(TAURI_ROOT)/bin:$$PATH"
 
-android-sdk:  ## Download what the Android application is built with (about 3.5 GB); accepts the Android SDK licenses
+# Changes when what android-sdk downloads does: what a cache of ANDROID_TOOLCHAIN is named after.
+android-toolchain-id:
+	@echo '$(ANDROID_JDK_URL) $(ANDROID_CMDLINE_URL) $(ANDROID_PACKAGES)' | sha256sum | cut -c 1-16
+
+android-sdk: tauri-cli  ## Download what the Android application is built with (about 3.5 GB); accepts the Android SDK licenses
 	@mkdir -p $(ANDROID_TOOLCHAIN)/jdk $(ANDROID_SDK)/cmdline-tools
 	@[ -x $(ANDROID_TOOLCHAIN)/jdk/bin/java ] || { echo "downloading the JDK"; \
 		curl -fsSL "$(ANDROID_JDK_URL)" | tar -xz -C $(ANDROID_TOOLCHAIN)/jdk --strip-components 1; }
@@ -162,7 +184,6 @@ android-sdk:  ## Download what the Android application is built with (about 3.5 
 	@yes | $(ANDROID_ENV) $(ANDROID_SDKMANAGER) --licenses >/dev/null
 	$(ANDROID_ENV) $(ANDROID_SDKMANAGER) --install $(ANDROID_PACKAGES:%="%") | grep -v '^\[' || true
 	rustup target add aarch64-linux-android
-	@[ -x $(ANDROID_TAURI) ] || cargo install tauri-cli --version '^2' --locked --root $(ANDROID_TOOLCHAIN)/cargo
 	@echo "ready: make app-android, make app-android-debug"
 
 app-android: app/dist/yuzu-android.apk  ## Build the Android application, for an HTTPS server; the webapp then links to it
@@ -188,9 +209,42 @@ ANDROID_APK = app/src-tauri/gen/android/app/build/outputs/apk/universal/release/
 
 # Both variants are built in the same place, one after the other.
 $(ANDROID_VARIANTS:%=app/dist/yuzu-%.apk): app/dist/yuzu-%.apk: web/dist-app-%/index.html $(APP_SOURCES) Makefile | app/dist $(ANDROID_KEYSTORE)
-	@[ -x $(ANDROID_TAURI) ] || { echo "the Android tools are missing: run make android-sdk first"; exit 1; }
+	@[ -x $(TAURI) ] && [ -x $(ANDROID_SDKMANAGER) ] || { echo "the Android tools are missing: run make android-sdk first"; exit 1; }
 	@$(ANDROID_NEEDS_PASS)
 	cd app && $(ANDROID_ENV) YUZU_KEYSTORE=$(ANDROID_KEYSTORE) cargo tauri android build --ci --apk --target $(ANDROID_ABI) \
 		--config '{"build":{"frontendDist":"../../web/dist-app-$*"}}' $(if $(FEATURES_$*),--features $(FEATURES_$*))
 	@cp $(ANDROID_APK) $@
 	@echo "built: $@, which the webapp links to on its unlock screen"
+
+# The Linux application is built on Linux, for the same architecture, with the Tauri CLI
+# and the development files of the system's webview (make linux-deps, which needs root).
+# It comes in two forms: the program alone, which uses the webview installed on the
+# machine, and an AppImage, which carries its own. Both are tied to the system they are
+# built on: they run on that version of the distribution or a later one.
+LINUX_PACKAGES = libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+	libayatana-appindicator3-dev librsvg2-dev patchelf
+LINUX_HAS_DEPS = pkg-config --exists webkit2gtk-4.1 2>/dev/null
+LINUX_RELEASE = app/target/release
+
+linux-deps:  ## Install the system packages the Linux application is built with (Debian, Ubuntu; uses sudo)
+	sudo apt-get update -q
+	sudo apt-get install -y -q --no-install-recommends $(LINUX_PACKAGES)
+
+app-linux: app/dist/yuzu-linux.tar.gz  ## Build the Linux application (program and AppImage), for an HTTPS server; the webapp then links to it
+app-linux-debug: app/dist/yuzu-linux-debug.tar.gz  ## Same, for a server in plain HTTP
+
+# One build gives the program and its AppImage. The tools that assemble the AppImage are
+# AppImages themselves: APPIMAGE_EXTRACT_AND_RUN lets them run where FUSE is missing.
+$(LINUX_VARIANTS:%=app/dist/yuzu-%.tar.gz): app/dist/yuzu-%.tar.gz: web/dist-app-%/index.html $(APP_SOURCES) Makefile | app/dist
+	@[ -x $(TAURI) ] || { echo "the Tauri CLI is missing: run make tauri-cli first"; exit 1; }
+	@$(LINUX_HAS_DEPS) || { echo "the webview's development files are missing: run make linux-deps first"; exit 1; }
+	@rm -rf $(LINUX_RELEASE)/bundle/appimage
+	cd app && PATH="$(TAURI_ROOT)/bin:$$PATH" APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=true \
+		cargo tauri build --ci --bundles appimage \
+		--config '{"build":{"frontendDist":"../../web/dist-app-$*"},"bundle":{"active":true}}' \
+		$(if $(FEATURES_$*),--features $(FEATURES_$*))
+	@rm -rf app/dist/yuzu-$* && mkdir -p app/dist/yuzu-$*
+	@cp $(LINUX_RELEASE)/yuzu app/dist/yuzu-$*/
+	@tar -czf $@ -C app/dist yuzu-$*
+	@cp $(LINUX_RELEASE)/bundle/appimage/*.AppImage app/dist/yuzu-$*.AppImage
+	@echo "built: $@ and app/dist/yuzu-$*.AppImage, which the webapp links to on its unlock screen"

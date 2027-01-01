@@ -152,6 +152,8 @@ def create_app(data_dir: Path, static_dir: Optional[Path] = None, downloads_dir:
     if downloads_dir is not None:
         # Not a type every Python knows; Android only offers to install a file that has it.
         mimetypes.add_type('application/vnd.android.package-archive', '.apk')
+        # Unknown to Python: without a type, the webapp could not tell it from a missing file.
+        mimetypes.add_type('application/vnd.appimage', '.appimage')
         app.mount('/download', StaticFiles(directory=downloads_dir), name='downloads')
     if static_dir is not None:
         app.mount('/', StaticFiles(directory=static_dir, html=True), name='webapp')
