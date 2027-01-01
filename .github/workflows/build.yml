@@ -1,0 +1,151 @@
+# Builds what the Makefile builds, on each push: this file only installs the tools,
+# restores the caches and calls make. To build something differently, change the Makefile.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+          key: test
+      - run: make test
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: make build
+
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+          key: windows
+      # The Makefile downloads MinGW itself: it needs an up-to-date package list.
+      - run: sudo apt-get update -q && rustup target add x86_64-pc-windows-gnu
+      - run: make app-windows app-windows-debug
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          if-no-files-found: error
+          path: app/dist/yuzu-windows*.zip
+
+  android:
+    runs-on: ubuntu-latest
+    # The signing key is a secret of the "release" environment, which only main and the
+    # version tags may use. Elsewhere the applications are signed with a throwaway key.
+    environment: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'release' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+          key: android
+      - id: toolchain
+        run: echo "id=$(make -s android-toolchain-id)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: app/toolchain/android
+          key: android-toolchain-${{ steps.toolchain.outputs.id }}
+      - uses: actions/cache@v6
+        with:
+          path: app/toolchain/tauri
+          key: tauri-cli-2-android
+      - run: make android-sdk
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf %s "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/android.keystore"
+            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/android.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::notice::No signing key here: the applications are signed with a throwaway key."
+          fi
+      - run: make app-android app-android-debug
+        env:
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS || 'throwaway-key' }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          if-no-files-found: error
+          path: app/dist/yuzu-android*.apk
+
+  linux:
+    # Not ubuntu-latest: the application runs on the system it is built on or a later
+    # one, so it is built on the oldest image there is.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+          key: linux
+      - uses: actions/cache@v6
+        with:
+          path: app/toolchain/tauri
+          key: tauri-cli-2-linux
+      - run: make linux-deps tauri-cli
+      - run: make app-linux app-linux-debug
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          if-no-files-found: error
+          path: |
+            app/dist/yuzu-linux*.tar.gz
+            app/dist/yuzu-linux*.AppImage
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, docker, windows, android, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

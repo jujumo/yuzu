@@ -52,12 +52,22 @@ describe('appDownloads', () => {
   const paths = (protocol: string) => appDownloads(protocol).map((offer) => offer.path)
 
   it('offers the builds that can call the address the page came from', () => {
-    expect(paths('http:')).toEqual(['/download/yuzu-windows-debug.zip', '/download/yuzu-android-debug.apk'])
-    expect(paths('https:').slice(0, 2)).toEqual(['/download/yuzu-windows.zip', '/download/yuzu-android.apk'])
+    expect(paths('http:')).toEqual([
+      '/download/yuzu-windows-debug.zip',
+      '/download/yuzu-android-debug.apk',
+      '/download/yuzu-linux-debug.AppImage',
+      '/download/yuzu-linux-debug.tar.gz',
+    ])
+    expect(paths('https:').slice(0, 4)).toEqual([
+      '/download/yuzu-windows.zip',
+      '/download/yuzu-android.apk',
+      '/download/yuzu-linux.AppImage',
+      '/download/yuzu-linux.tar.gz',
+    ])
   })
 
   it('over HTTPS, also offers the Android build for plain HTTP, under another label', () => {
-    const [, android, plain] = appDownloads('https:')
+    const [, android, , , plain] = appDownloads('https:')
     expect(plain.path).toBe('/download/yuzu-android-debug.apk')
     expect(plain.label).not.toBe(android.label)
   })

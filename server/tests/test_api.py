@@ -132,6 +132,8 @@ def test_downloads_are_served_without_a_token(tmp_path):
     downloads.mkdir()
     (downloads / 'yuzu-windows.zip').write_bytes(b'zip')
     (downloads / 'yuzu-android.apk').write_bytes(b'apk')
+    (downloads / 'yuzu-linux.AppImage').write_bytes(b'appimage')
+    (downloads / 'yuzu-linux.tar.gz').write_bytes(b'tar')
     static = tmp_path / 'static'
     static.mkdir()
     (static / 'index.html').write_text('webapp')
@@ -139,5 +141,7 @@ def test_downloads_are_served_without_a_token(tmp_path):
     assert client.get('/download/yuzu-windows.zip').content == b'zip'
     assert client.head('/download/yuzu-windows.zip').headers['content-type'] == 'application/zip'
     assert client.head('/download/yuzu-android.apk').headers['content-type'] == 'application/vnd.android.package-archive'
+    assert client.head('/download/yuzu-linux.AppImage').headers['content-type'] == 'application/vnd.appimage'
+    assert client.head('/download/yuzu-linux.tar.gz').headers['content-type'] == 'application/x-tar'
     assert client.head('/download/missing.zip').status_code == 404  # not the webapp's page
     assert client.get('/').text == 'webapp'
