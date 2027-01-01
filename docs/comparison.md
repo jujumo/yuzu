@@ -1,6 +1,6 @@
 # Comparison: Joplin and alternatives
 
-As of 2026-12-21, based on web research. Sources are at the bottom of the page.
+The study yuzu comes from: the existing tools, as of 2026-12-21, based on web research, and yuzu next to them. Sources are at the bottom of the page. The [README](../README.md#compared-with-the-alternatives) has a summary.
 
 ## Requirements
 
@@ -18,6 +18,7 @@ Legend: ✅ yes · ⚠️ partial or conditional · ❌ no · ❓ not verified.
 
 | Solution | Self-host. | Offline | E2EE (sync) | Encrypted local cache | Markdown + images + tables | Lock on opening | Webapp | Win / Android / Linux |
 |---|---|---|---|---|---|---|---|---|
+| **yuzu** | ✅ | ⚠️ applications, not the webapp | ✅ age | ✅ | ✅ images embedded in the note | ⚠️ password, no biometrics | ✅ online only | ✅ |
 | **Joplin** | ✅ | ✅ | ✅ AES-256-GCM | ❌ | ✅ | ⚠️ Android only | ⚠️ official beta | ✅ |
 | **Standard Notes** | ✅ | ✅ | ✅ | ✅ ❓ | ⚠️ paid | ✅ | ✅ | ✅ |
 | **Notesnook** | ⚠️ beta, unsupported | ✅ | ✅ | ✅ ❓ | ⚠️ rich text | ⚠️ Pro plan | ✅ | ✅ |
@@ -28,6 +29,15 @@ Legend: ✅ yes · ⚠️ partial or conditional · ❌ no · ❓ not verified.
 | **Cryptee** | ❌ | ✅ PWA | ✅ | ✅ ❓ | ✅ | ✅ ❓ | ✅ | ✅ PWA |
 
 ## Details by solution
+
+### yuzu
+- Built for exactly these requirements, hence the ticks. What the table does not show is what it lacks.
+- A prototype with a single maintainer, not audited. No search, no tags, no history of versions, no attachments other than images, no biometrics.
+- Single user, designed for fewer than a hundred notes. No iOS or macOS client.
+- The applications are installed and updated by hand, from files: no store, no automatic update.
+- Sync does not merge: on a conflict the user picks one version and the other is lost.
+- A lost password cannot be recovered.
+- Strong points: the local cache is encrypted as well as the sync; the server is one small container with a folder of files and no database; the vault is in the age format and can be decrypted without yuzu.
 
 ### Joplin
 - There is now an **official webapp in beta**: the mobile app compiled for the browser, installable as a PWA, with local storage and offline use. Only one instance open at a time.
@@ -73,15 +83,15 @@ Legend: ✅ yes · ⚠️ partial or conditional · ❌ no · ❓ not verified.
 
 ## Conclusion
 
-No solution cleanly ticks every box.
+No existing solution cleanly ticks every box.
 
 1. **Self-hosted Standard Notes** is the most complete: only Markdown with images requires the offline subscription.
-2. **Joplin** has moved closer to the requirements since you last looked: beta webapp and Android biometrics. What remains is the lack of a lock on PC and the plaintext local cache.
+2. **Joplin** has a beta webapp and Android biometrics. What remains is the lack of a lock on PC and the plaintext local cache.
 3. **Notesnook** would be suitable if rich text is acceptable and the beta server is not a concern.
 
 The criterion that eliminates the most candidates is not the lock itself but what it protects: a lock is only worth something if the local cache is encrypted with a key derived from the password. Joplin, Obsidian and SilverBullet fail on this point.
 
-Before developing anything, two trials are worthwhile: self-hosted Standard Notes (one day) and MintNotes (half a day).
+yuzu was built to tick these boxes and nothing more. Each tool above is more mature and does much more: for anything beyond a small personal vault, pick one of them.
 
 ## Sources
 

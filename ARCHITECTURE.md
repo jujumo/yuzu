@@ -1,10 +1,10 @@
 # Architecture
 
-Yuzu is a vault of Markdown notes encrypted on the client. This document first describes what is common to every client, then what is specific to each one: the webapp, the Android client and the Windows client.
+Yuzu is a vault of Markdown notes encrypted on the client. This document first describes what is common to every client, then what is specific to each one: the webapp, the Android client and the Windows client, which the Linux client follows.
 
-For the reasons behind these choices, the technologies, the cost estimate and the risks, see [docs/estimation.md](docs/estimation.md).
+The technologies, the reasons behind the main choices and the known limits are at the [end of this document](#technologies). For the existing tools yuzu was compared with, see [docs/comparison.md](docs/comparison.md).
 
-Status: the server, the webapp, the Windows client and the Android client exist as a prototype. In production this repository only serves plain HTTP: HTTPS comes from a reverse proxy deployed separately. For debugging on the local network, `make debug` adds HTTPS with a self-signed authority.
+Status: the server, the webapp and the Windows, Android and Linux clients exist as a prototype. The server is published as a Docker image, `ghcr.io/jujumo/yuzu`, for x86-64 and 64-bit ARM, which carries the webapp and the applications. In production this repository only serves plain HTTP: HTTPS comes from a reverse proxy deployed separately. For debugging on the local network, `make debug` adds HTTPS with a self-signed authority.
 
 ## Common architecture
 
@@ -15,7 +15,7 @@ There is no database, on either the client or the server: the vault is a set of 
 A client is made of a **shared core**, the same TypeScript code everywhere, wrapped in a **shell** that differs per platform.
 
 ```
- Client (webapp, Android or Windows)                Server (Docker)
+ Client (webapp or application)                     Server (Docker)
 ┌─────────────────────────────────────┐            ┌──────────────────────────────┐
 │ Shell (differs per client)          │            │ yuzu_server (FastAPI)        │
 │  · where the code comes from        │            │  · /api: stores and returns  │
@@ -259,7 +259,7 @@ Status: `make up` serves plain HTTP; `make debug` adds HTTPS on top.
 
 ### b) Internet server, behind an HTTPS reverse proxy
 
-Status: outside this repository.
+Status: the server comes from the published image (the [README](README.md) gives a `compose.yaml`); the reverse proxy is outside this repository.
 
 ```
  Client                         Server machine
@@ -460,3 +460,41 @@ Same principle and same shell as Android: the shared core is bundled in an insta
 - **Biometrics.** Not done yet. Windows Hello will protect a secret that decrypts the vault key. The password remains the fallback.
 - **Open points.** An installer, biometrics, and a draft saved while typing.
 - **Linux.** The same shell, built on Linux for the same architecture: `make linux-deps` (system packages, with sudo) and `make tauri-cli`, once, then `make app-linux`, or `make app-linux-debug` for the variant that accepts plain HTTP. Each gives `app/dist/yuzu-linux.tar.gz`, the program alone, which uses the WebKitGTK installed on the machine, and `app/dist/yuzu-linux.AppImage`, which carries its own. Built on a 64-bit ARM machine, the files are named `yuzu-linux-arm64` instead: GitHub Actions builds both architectures, and a server that has both offers both. Both run on the distribution version they were built on or a later one. The webapp links to them like the others. Certificates are checked against the authorities the system trusts. It has been built, not yet used day to day; the ARM build has never been run.
+
+## Technologies
+
+All open source.
+
+| Component | Choice | License |
+|---|---|---|
+| Client | TypeScript, Svelte, Vite | MIT |
+| Editor | CodeMirror 6 | MIT |
+| Markdown rendering | markdown-it (GFM tables) + DOMPurify | MIT / Apache-2.0 |
+| Encryption | age format (X25519, scrypt, ChaCha20-Poly1305) through `age-encryption` | BSD-3-Clause |
+| Webapp local storage | OPFS (Origin Private File System) | W3C standard |
+| Windows, Android and Linux shells | Tauri 2 (system webview + Rust) | MIT / Apache-2.0 |
+| Server | Python, FastAPI, file system | MIT |
+| Tests | Vitest, pytest | MIT |
+| Deployment | Docker image; on the Internet, behind an HTTPS reverse proxy kept outside this repository | Apache-2.0 |
+
+### Why files encrypted one by one, not a VeraCrypt-style container
+
+- VeraCrypt only exists on Windows, Linux and macOS. There is no official Android client (only third-party applications such as EDS), and nothing usable from a browser. Mounting requires a driver or administrator rights.
+- A container is one big file: any change alters the whole of it. Two devices modified offline produce a conflict on the entire vault, instead of on a single note.
+
+File-by-file encryption (the approach of Cryptomator or gocryptfs) gives the same protection at rest, works everywhere and syncs note by note. The format is that of [age](https://age-encryption.org): open, specified, with several free implementations (age in Go, rage in Rust, typage in TypeScript), so the vault can be read without yuzu.
+
+## Known limits
+
+- **No history.** Choosing "keep my version" or "keep the server version" in a conflict destroys the other version. The only safety net is the backup of the server folder; schedule it.
+- **More frequent conflicts if a client stays open.** The cache is only refreshed on opening and on sync: a tab left open for several days edits an outdated version. The conflict is detected and nothing is lost, but it has to be resolved by hand.
+- **Lost password = lost data.** Nothing recovers the vault key without the password; there is no recovery key.
+- **Open vault creation.** As long as no vault exists, the first person to reach the server can create it. Create the vault before exposing the server.
+- **Trust in the served JavaScript.** The webapp runs the code the server sends: a compromised server can steal the password. Self-hosting reduces this risk without eliminating it; the applications do not have it.
+- **Webapp on plain HTTP.** Outside `localhost`, browsers refuse the webapp access to encryption and local storage without HTTPS. The ways around it, for debugging, are in [Configuration a)](#configuration-a-reaching-the-server-from-another-machine).
+- **Storage eviction by the browser.** Only concerns the webapp, which asks the browser for persistent storage. A pending change evicted before being sent would be lost.
+- **Encryption in the browser.** The age format is standard and nothing is invented, but the `age-encryption` library is young (version 0.4), and yuzu has not been audited.
+- **Key not post-quantum.** The vault key is an X25519 key, readable by every version of age. The post-quantum hybrid key requires age 1.3 or later; switching to it means re-encrypting the vault.
+- **Several shells to maintain.** The code is shared, but storage and distribution differ: the applications are installed and updated by hand, from files.
+- **Biometrics.** Not done on any client. On Windows, WebAuthn PRF is a candidate: Windows Hello supports it only from the February 2026 update of Windows 11 24H2/25H2 onwards, according to third-party tests ([Corbado](https://www.corbado.com/blog/passkeys-prf-webauthn)), not official release notes.
+- **A single maintainer.** `tools/decrypt.sh` turns the vault back into plain Markdown files: it is the way out.
