@@ -26,16 +26,20 @@ android {
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
     // Android only installs a signed application, and only updates one signed with the same
-    // key. The key is made by the Makefile, once, and stays out of the repository; what
-    // protects it is that file, not its password.
+    // key. The key is made by the Makefile, once, and stays out of the repository, like its
+    // password: the Makefile passes both.
     val keystore = System.getenv("YUZU_KEYSTORE")
+    val keystorePass = System.getenv("ANDROID_KEYSTORE_PASS")
+    if (keystore != null && keystorePass.isNullOrEmpty()) {
+        throw GradleException("ANDROID_KEYSTORE_PASS is not set: it is the password of $keystore")
+    }
     signingConfigs {
         if (keystore != null) {
             create("release") {
                 storeFile = file(keystore)
-                storePassword = "yuzu-android"
+                storePassword = keystorePass
                 keyAlias = "yuzu"
-                keyPassword = "yuzu-android"
+                keyPassword = keystorePass
             }
         }
     }
