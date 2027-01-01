@@ -1,6 +1,10 @@
 services:
   yuzu:
-    build: .
+    build:
+      context: .
+      args:
+        # the build shown on the unlock screen (the Makefile sets it)
+        VITE_VERSION: "${VITE_VERSION:-}"
     restart: unless-stopped
     # The container writes to ./data as your user: the files belong to you.
     user: "${YUZU_UID:-1000}:${YUZU_GID:-1000}"

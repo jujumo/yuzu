@@ -313,6 +313,8 @@ In this configuration a note is protected twice on the network: by the HTTPS tun
   - Webapp: the address the page was loaded from, shown on the unlock screen.
   - Android, Windows: typed on the unlock screen at first launch, then remembered once the vault is unlocked; "Change" replaces it. If the new server has another vault, the application asks before discarding changes that were never synced.
   - The kind of client is fixed at build time: `npm run build` for the webapp, `npm run build:app` for the applications (add `-- --mode debug` to accept plain HTTP).
+- **Build shown**
+  - All: the unlock screen shows the build the client was made from: the last version tag, then the number of commits since and the commit (`v0.1.1-4-g6fdace3`), then `-dirty` when built with uncommitted changes. The Makefile passes it as `VITE_VERSION`; without it (`npm run dev`), the screen shows `dev`.
 - **Plain HTTP on the local network (configuration a)**
   - Webapp: a browser setting declares the server's address as secure, or an SSH tunnel to `localhost`.
   - Android, Windows: allowed in debug builds only.

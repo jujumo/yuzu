@@ -1,6 +1,10 @@
 # yuzu: build and deploy the server (which also serves the webapp) with Docker.
 
 COMPOSE ?= docker compose
+# The build shown on the unlock screen: the last version tag, plus the commits since and the
+# commit when there are some, plus "-dirty" with uncommitted changes. Vite and compose.yaml read it.
+VITE_VERSION ?= $(shell git describe --tags --always --dirty)
+export VITE_VERSION
 
 .DEFAULT_GOAL := help
 # The name the debug certificate is issued for: YUZU_HTTPS_HOST from .env, else the hostname.

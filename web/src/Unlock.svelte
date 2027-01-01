@@ -8,6 +8,9 @@
   }
   let { onunlock }: Props = $props()
 
+  /** The build, set by the Makefile; none with `npm run dev`. */
+  const VERSION = import.meta.env.VITE_VERSION || 'dev'
+
   const knownServer = serverUrl()
   let editingServer = $state(knownServer === null)
   let address = $state(knownServer ?? '')
@@ -131,6 +134,7 @@
       {/if}
     </section>
   {/if}
+  <p class="version muted">{VERSION}</p>
 </form>
 
 <style>
@@ -150,5 +154,6 @@
   li { display: flex; align-items: center; gap: 0.5rem; }
   .debug { margin-left: auto; font-size: 0.85em; }
   .note { font-size: 0.85em; }
+  .version { font-size: 0.85em; text-align: center; }
   .server { display: flex; gap: 0.5rem; align-items: center; justify-content: space-between; overflow-wrap: anywhere; }
 </style>

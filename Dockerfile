@@ -6,6 +6,8 @@ RUN npm ci
 COPY web/ ./
 # "debug" (make debug) turns on the webapp's debug tools
 ARG WEB_MODE=production
+# The build shown on the unlock screen (the Makefile sets it)
+ARG VITE_VERSION=
 RUN npm run build -- --mode "$WEB_MODE"
 
 # Stage 2: the server, which also serves the webapp
