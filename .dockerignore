@@ -7,3 +7,9 @@ data
 **/__pycache__
 **/*.egg-info
 **/.pytest_cache
+# The installed applications go in the image (see the Dockerfile), except their debug variants
+!app/dist/yuzu-*.zip
+!app/dist/yuzu-*.apk
+!app/dist/yuzu-*.AppImage
+!app/dist/yuzu-*.tar.gz
+app/dist/yuzu-*-debug.*

@@ -9,5 +9,7 @@ services:
     volumes:
       # The encrypted files live on the host and outlive the container and the image.
       - ./data:/data
-      # The installed applications that the webapp links to (make app-windows); may be empty.
+      # The installed applications that the webapp links to (make apps); may be empty. The image
+      # carries them too, without their debug variants: this mount adds those, for plain HTTP
+      # and make debug. A deployment from the image alone leaves it out.
       - ./app/dist:/downloads:ro

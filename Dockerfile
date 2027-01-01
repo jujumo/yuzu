@@ -15,7 +15,11 @@ COPY server/yuzu_server /app/yuzu_server
 RUN pip install --no-cache-dir /app
 COPY --from=web /web/dist /srv/web
 VOLUME /data
-# The installed applications, when the host has built them (make app-windows).
-RUN mkdir /downloads
+# The installed applications the webapp links to: those the host has built (make apps),
+# maybe none. .dockerignore keeps the debug variants out: they only serve plain HTTP and
+# the self-signed HTTPS of make debug, where compose.yaml mounts app/dist over this directory.
+# Not a COPY: it fails when app/dist is missing.
+RUN --mount=type=bind,target=/context mkdir /downloads && \
+    for file in /context/app/dist/yuzu-*; do [ ! -e "$file" ] || cp "$file" /downloads/; done
 EXPOSE 8000
 CMD ["yuzu_server", "--data_dir", "/data", "--static_dir", "/srv/web", "--downloads_dir", "/downloads"]

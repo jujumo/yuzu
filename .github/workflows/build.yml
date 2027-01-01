@@ -1,10 +1,10 @@
-# Builds what the Makefile builds, on each push: this file only installs the tools,
+# Builds what the Makefile builds, on each pull request and version tag, or by hand (not
+# on each commit of main): this file only installs the tools,
 # restores the caches and calls make. To build something differently, change the Makefile.
 name: build
 
 on:
   push:
-    branches: [main]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -33,9 +33,15 @@ jobs:
       - run: make test
 
   docker:
+    # The image carries the applications: it is built after them, from their artifacts.
+    needs: [windows, android, linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: app/dist
+          merge-multiple: true
       - run: make build
 
   windows:
