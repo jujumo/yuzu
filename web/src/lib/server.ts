@@ -20,39 +20,35 @@ export async function rememberServer(url: string, isApp = IS_APP) {
   if (isApp) await setSetting(SERVER_KEY, url)
 }
 
+export type AppOs = 'windows' | 'android' | 'linux'
+
 export interface AppDownload {
+  os: AppOs
   label: string
   path: string
+  /** The same application, built to also accept a server in plain HTTP or with a self-signed certificate. */
+  debugPath: string
   /** What the server's Content-Type holds when the file is there. */
   type: string
 }
 
 /** Where the webapp's server offers the installed applications, if it has them (make app-windows,
- *  make app-android, make app-linux). An application will call the same address as the page: over plain HTTP, only
- *  its debug build can. */
-export function appDownloads(protocol = location.protocol): AppDownload[] {
-  const windows = { label: 'Windows application', type: 'zip' }
-  const android = { label: 'Android application', type: 'android' }
-  // Linux: an AppImage, which carries its own webview, or the program alone.
-  const appImage = { label: 'Linux application (AppImage)', type: 'appimage' }
-  const program = { label: 'Linux application (tar.gz)', type: 'tar' }
-  if (protocol === 'http:') {
-    return [
-      { ...windows, path: '/download/yuzu-windows-debug.zip' },
-      { ...android, path: '/download/yuzu-android-debug.apk' },
-      { ...appImage, path: '/download/yuzu-linux-debug.AppImage' },
-      { ...program, path: '/download/yuzu-linux-debug.tar.gz' },
-    ]
-  }
+ *  make app-android, make app-linux). Each comes in two builds, and the page offers those the server has:
+ *  over plain HTTP or behind a self-signed certificate, only the debug build can call the server. */
+export function appDownloads(): AppDownload[] {
+  const offer = (os: AppOs, label: string, type: string, name: string, extension: string): AppDownload => ({
+    os,
+    label,
+    type,
+    path: `/download/${name}.${extension}`,
+    debugPath: `/download/${name}-debug.${extension}`,
+  })
   return [
-    { ...windows, path: '/download/yuzu-windows.zip' },
-    { ...android, path: '/download/yuzu-android.apk' },
-    { ...appImage, path: '/download/yuzu-linux.AppImage' },
-    { ...program, path: '/download/yuzu-linux.tar.gz' },
-    // The Android application ignores the authorities installed on the phone: behind the
-    // self-signed HTTPS of make debug, only its debug build, which does not check the
-    // certificate, can reach the server.
-    { ...android, label: 'Android application for a self-signed or plain HTTP server', path: '/download/yuzu-android-debug.apk' },
+    offer('windows', 'Windows', 'zip', 'yuzu-windows', 'zip'),
+    offer('android', 'Android', 'android', 'yuzu-android', 'apk'),
+    // Linux: an AppImage, which carries its own webview, or the program alone.
+    offer('linux', 'Linux (AppImage)', 'appimage', 'yuzu-linux', 'AppImage'),
+    offer('linux', 'Linux (tar.gz)', 'tar', 'yuzu-linux', 'tar.gz'),
   ]
 }
 

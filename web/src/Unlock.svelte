@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OsIcon from './OsIcon.svelte'
   import { appDownloads, IS_APP, type AppDownload, normalizeServerUrl, serverUrl } from './lib/server'
 
   interface Props {
@@ -16,18 +17,24 @@
   let busy = $state(false)
   let error = $state('')
 
-  // Webapp only: links to the installed applications that this server has.
-  let downloads = $state<AppDownload[]>([])
+  // Webapp only: links to the installed applications that this server has, in the builds it has.
+  interface Download extends AppDownload {
+    release: boolean
+    debug: boolean
+  }
+  let downloads = $state<Download[]>([])
   if (!IS_APP) {
-    const offered = appDownloads()
+    const present = (path: string, type: string) =>
+      fetch(path, { method: 'HEAD' })
+        // a development server answers any address with the webapp's page
+        .then((response) => response.ok && !!response.headers.get('Content-Type')?.includes(type))
+        .catch(() => false)
     Promise.all(
-      offered.map((offer) =>
-        fetch(offer.path, { method: 'HEAD' })
-          // a development server answers any address with the webapp's page
-          .then((response) => response.ok && !!response.headers.get('Content-Type')?.includes(offer.type))
-          .catch(() => false),
-      ),
-    ).then((present) => (downloads = offered.filter((_, index) => present[index])))
+      appDownloads().map(async (offer) => {
+        const [release, debug] = await Promise.all([present(offer.path, offer.type), present(offer.debugPath, offer.type)])
+        return { ...offer, release, debug }
+      }),
+    ).then((offers) => (downloads = offers.filter((offer) => offer.release || offer.debug)))
   }
 
   /** "Create the vault" was the answer of the previous address. */
@@ -108,10 +115,21 @@
     {busy ? 'Unlocking…' : creating ? 'Create the vault' : 'Unlock'}
   </button>
   {#if downloads.length}
-    <p class="muted">
-      Works offline:
-      {#each downloads as offer, index (offer.path)}{index ? ' · ' : ''}<a href={offer.path} download>{offer.label}</a>{/each}
-    </p>
+    <section class="downloads muted">
+      <p>Works offline, with the application:</p>
+      <ul>
+        {#each downloads as offer (offer.path)}
+          <li>
+            <OsIcon os={offer.os} />
+            {#if offer.release}<a href={offer.path} download>{offer.label}</a>{:else}<span>{offer.label}</span>{/if}
+            {#if offer.debug}<a class="debug" href={offer.debugPath} download>debug</a>{/if}
+          </li>
+        {/each}
+      </ul>
+      {#if downloads.some((offer) => offer.debug)}
+        <p class="note">debug: for a server in plain HTTP or with a self-signed certificate.</p>
+      {/if}
+    </section>
   {/if}
 </form>
 
@@ -127,5 +145,10 @@
   h1 { margin: 0; color: var(--accent); }
   label { display: flex; flex-direction: column; gap: 0.3rem; }
   p { margin: 0; }
+  .downloads { display: flex; flex-direction: column; gap: 0.4rem; }
+  ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.3rem; }
+  li { display: flex; align-items: center; gap: 0.5rem; }
+  .debug { margin-left: auto; font-size: 0.85em; }
+  .note { font-size: 0.85em; }
   .server { display: flex; gap: 0.5rem; align-items: center; justify-content: space-between; overflow-wrap: anywhere; }
 </style>
