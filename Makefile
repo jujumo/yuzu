@@ -11,7 +11,7 @@ export VITE_VERSION
 DEBUG_HOST = $$(. ./.env && echo "$${YUZU_HTTPS_HOST:-$$(hostname)}")
 DEBUG_COMPOSE = YUZU_HTTPS_HOST="$(DEBUG_HOST)" $(COMPOSE) -f compose.yaml -f compose.debug.yaml
 
-.PHONY: help build up debug rootca down logs status test apps mingw app-windows app-windows-debug \
+.PHONY: help build image up debug rootca down logs status test apps mingw app-windows app-windows-debug \
 	tauri-cli android-sdk android-toolchain-id app-android app-android-debug \
 	linux-deps app-linux app-linux-debug
 
@@ -32,6 +32,15 @@ app/dist:
 
 build: .env  ## Build the Docker image (webapp + server)
 	$(COMPOSE) build
+
+# The image for several architectures, with the applications found in app/dist. It needs docker
+# buildx with a builder for these platforms (QEMU for the foreign ones). Several platforms do
+# not fit in the local Docker: without PUSH=1 this only checks that the image builds.
+IMAGE ?= yuzu
+PLATFORMS ?= linux/amd64,linux/arm64
+image:  ## Build the image for x86-64 and ARM; PUSH=1 pushes it to IMAGE, tagged with the build and latest
+	docker buildx build --platform $(PLATFORMS) --build-arg VITE_VERSION=$(VITE_VERSION) \
+		-t $(IMAGE):$(VITE_VERSION) -t $(IMAGE):latest $(if $(PUSH),--push) .
 
 up: .env data apps  ## Build the image and the applications, and (re)start the container
 	$(COMPOSE) up -d --build --remove-orphans
@@ -89,7 +98,10 @@ WIN_RELEASE = app/target/$(WIN_TARGET)/release
 # The two variants: the webapp is built in WEB_MODE, the shell with FEATURES.
 WIN_VARIANTS = windows windows-debug
 ANDROID_VARIANTS = android android-debug
-LINUX_VARIANTS = linux linux-debug
+# The Linux application is built for the machine it is built on: on ARM its files are named
+# yuzu-linux-arm64, so that a server can offer both architectures.
+LINUX = linux$(if $(filter aarch64 arm64,$(shell uname -m)),-arm64)
+LINUX_VARIANTS = $(LINUX) $(LINUX)-debug
 VARIANTS = $(WIN_VARIANTS) $(ANDROID_VARIANTS) $(LINUX_VARIANTS)
 WEB_MODE_windows = production
 FEATURES_windows = custom-protocol
@@ -99,10 +111,10 @@ WEB_MODE_android = production
 FEATURES_android =
 WEB_MODE_android-debug = debug
 FEATURES_android-debug = allow-http
-WEB_MODE_linux = production
-FEATURES_linux =
-WEB_MODE_linux-debug = debug
-FEATURES_linux-debug = allow-http
+WEB_MODE_$(LINUX) = production
+FEATURES_$(LINUX) =
+WEB_MODE_$(LINUX)-debug = debug
+FEATURES_$(LINUX)-debug = allow-http
 
 # What each variant is made from: it is built again only when one of these files changes.
 WEB_SOURCES := $(shell find web/src -type f) web/index.html web/package.json web/package-lock.json \
@@ -237,8 +249,8 @@ linux-deps:  ## Install the system packages the Linux application is built with 
 	sudo apt-get update -q
 	sudo apt-get install -y -q --no-install-recommends $(LINUX_PACKAGES)
 
-app-linux: app/dist/yuzu-linux.tar.gz  ## Build the Linux application (program and AppImage), for an HTTPS server; the webapp then links to it
-app-linux-debug: app/dist/yuzu-linux-debug.tar.gz  ## Same, for a server in plain HTTP
+app-linux: app/dist/yuzu-$(LINUX).tar.gz  ## Build the Linux application (program and AppImage), for an HTTPS server; the webapp then links to it
+app-linux-debug: app/dist/yuzu-$(LINUX)-debug.tar.gz  ## Same, for a server in plain HTTP
 
 # One build gives the program and its AppImage. The tools that assemble the AppImage are
 # AppImages themselves: APPIMAGE_EXTRACT_AND_RUN lets them run where FUSE is missing.

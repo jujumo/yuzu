@@ -1,5 +1,5 @@
-# Stage 1: build the webapp
-FROM node:22-slim AS web
+# Stage 1: build the webapp. On the machine's own architecture: the result is the same for all.
+FROM --platform=$BUILDPLATFORM node:22-slim AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci

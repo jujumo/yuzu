@@ -55,6 +55,8 @@ describe('appDownloads', () => {
       ['android', '/download/yuzu-android.apk', '/download/yuzu-android-debug.apk'],
       ['linux', '/download/yuzu-linux.AppImage', '/download/yuzu-linux-debug.AppImage'],
       ['linux', '/download/yuzu-linux.tar.gz', '/download/yuzu-linux-debug.tar.gz'],
+      ['linux', '/download/yuzu-linux-arm64.AppImage', '/download/yuzu-linux-arm64-debug.AppImage'],
+      ['linux', '/download/yuzu-linux-arm64.tar.gz', '/download/yuzu-linux-arm64-debug.tar.gz'],
     ])
   })
 })

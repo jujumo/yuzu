@@ -46,9 +46,11 @@ export function appDownloads(): AppDownload[] {
   return [
     offer('windows', 'Windows', 'zip', 'yuzu-windows', 'zip'),
     offer('android', 'Android', 'android', 'yuzu-android', 'apk'),
-    // Linux: an AppImage, which carries its own webview, or the program alone.
+    // Linux: an AppImage, which carries its own webview, or the program alone; for x86-64, then for 64-bit ARM.
     offer('linux', 'Linux (AppImage)', 'appimage', 'yuzu-linux', 'AppImage'),
     offer('linux', 'Linux (tar.gz)', 'tar', 'yuzu-linux', 'tar.gz'),
+    offer('linux', 'Linux ARM (AppImage)', 'appimage', 'yuzu-linux-arm64', 'AppImage'),
+    offer('linux', 'Linux ARM (tar.gz)', 'tar', 'yuzu-linux-arm64', 'tar.gz'),
   ]
 }
 
