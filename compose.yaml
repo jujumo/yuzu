@@ -1,10 +1,9 @@
 services:
   yuzu:
-    build:
-      context: .
-      args:
-        # the build shown on the unlock screen (the Makefile sets it)
-        VITE_VERSION: "${VITE_VERSION:-}"
+    # Built by make up (and make debug) from the Dockerfile: the webapp, the server and the
+    # applications the webapp links to. Never pulled: there is no such image in a registry.
+    image: yuzu:local
+    pull_policy: never
     restart: unless-stopped
     # The container writes to ./data as your user: the files belong to you.
     user: "${YUZU_UID:-1000}:${YUZU_GID:-1000}"
@@ -13,7 +12,3 @@ services:
     volumes:
       # The encrypted files live on the host and outlive the container and the image.
       - ./data:/data
-      # The installed applications that the webapp links to (make apps); may be empty. The image
-      # carries them too, without their debug variants: this mount adds those, for plain HTTP
-      # and make debug. A deployment from the image alone leaves it out.
-      - ./app/dist:/downloads:ro

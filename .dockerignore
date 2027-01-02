@@ -1,5 +1,7 @@
+# Docker only gets the sources: nothing a build made, and no secret.
 data
 .git
+.env
 **/node_modules
 **/dist
 **/dist-app*
@@ -7,9 +9,19 @@ data
 **/__pycache__
 **/*.egg-info
 **/.pytest_cache
-# The installed applications go in the image (see the Dockerfile), except their debug variants
-!app/dist/yuzu-*.zip
-!app/dist/yuzu-*.apk
-!app/dist/yuzu-*.AppImage
-!app/dist/yuzu-*.tar.gz
-app/dist/yuzu-*-debug.*
+app/target
+app/toolchain
+app/android.keystore
+# What a build on the machine leaves in the Android project (see its .gitignore files)
+app/src-tauri/gen/schemas
+app/src-tauri/gen/android/**/build
+app/src-tauri/gen/android/**/.gradle
+app/src-tauri/gen/android/.tauri
+app/src-tauri/gen/android/tauri.settings.gradle
+app/src-tauri/gen/android/local.properties
+app/src-tauri/gen/android/app/tauri.build.gradle.kts
+app/src-tauri/gen/android/app/tauri.properties
+app/src-tauri/gen/android/app/proguard-tauri.pro
+app/src-tauri/gen/android/app/src/main/assets
+app/src-tauri/gen/android/app/src/main/jniLibs
+app/src-tauri/gen/android/app/src/main/java/yuzu/notes/generated
