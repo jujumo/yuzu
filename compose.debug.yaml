@@ -2,12 +2,6 @@
 # local network, with a certificate signed by Caddy's own authority.
 # In production, HTTPS comes from a reverse proxy deployed separately.
 services:
-  yuzu:
-    build:
-      args:
-        # the webapp shows its debug tools, such as "Make a conflict"
-        WEB_MODE: debug
-
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
