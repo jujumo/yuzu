@@ -1,6 +1,6 @@
 # Builds what the Makefile builds, on each pull request and version tag, or by hand (not
-# on each commit of main): this file only installs the tools,
-# restores the caches and calls make. To build something differently, change the Makefile.
+# on each commit of main): this file only calls make, which builds with Docker. To build
+# something differently, change the Makefile or the Dockerfile.
 name: build
 
 on:
@@ -32,78 +32,59 @@ jobs:
           key: test
       - run: make test
 
-  docker:
-    # The image carries the applications: it is built after them, from their artifacts.
-    needs: [windows, android, linux]
-    runs-on: ubuntu-latest
+  linux-arm64:
+    # The Linux application is not cross-compiled: the ARM one is built here, on an ARM
+    # machine, with the same Dockerfile, and handed to the image job.
+    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
       packages: write
+    env:
+      CACHE: ghcr.io/${{ github.repository }}:buildcache-arm64
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          path: app/dist
-          merge-multiple: true
-      # For x86-64 and ARM: QEMU runs the ARM part. Only a version tag publishes the image.
-      - run: |
-          docker run --privileged --rm tonistiigi/binfmt --install arm64
-          docker buildx create --use
+      # A builder that can keep its layers in a registry (see the image job).
+      - run: docker buildx create --use
       - if: startsWith(github.ref, 'refs/tags/v')
         run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      - run: make image IMAGE="ghcr.io/$GITHUB_REPOSITORY" PUSH=${{ startsWith(github.ref, 'refs/tags/v') && '1' || '' }}
-
-  windows:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: app
-          key: windows
-      # The Makefile downloads MinGW itself: it needs an up-to-date package list.
-      - run: sudo apt-get update -q && rustup target add x86_64-pc-windows-gnu
-      - run: make app-windows app-windows-debug
+      - run: make app-linux BUILD_FLAGS="--cache-from type=registry,ref=$CACHE $CACHE_TO"
+        env:
+          CACHE_TO: ${{ startsWith(github.ref, 'refs/tags/v') && format('--cache-to type=registry,ref={0},mode=max,image-manifest=true', env.CACHE) || '' }}
       - uses: actions/upload-artifact@v7
         with:
-          name: windows
+          name: linux-arm64
           if-no-files-found: error
-          path: app/dist/yuzu-windows*.zip
+          path: app/dist/yuzu-linux-arm64*
 
-  android:
+  image:
+    # One Docker build gives the applications and the image that carries them. The ARM Linux
+    # application comes from the job above.
+    needs: [linux-arm64]
     runs-on: ubuntu-latest
     # The signing key is a secret of the "release" environment, which only main and the
-    # version tags may use. Elsewhere the applications are signed with a throwaway key.
+    # version tags may use. Elsewhere the Android application is signed with a throwaway key.
     environment: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'release' || '' }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+      # The layers of the tools are kept in the registry, beside the image: a version tag
+      # writes them, every build reads them. What cargo compiled is not kept: each build
+      # compiles the applications again.
+      CACHE: ghcr.io/${{ github.repository }}:buildcache
     steps:
+      # The tools of the three applications and what they compile take about 12 GB, and
+      # more with the layers read from and written to the registry: make room, by removing
+      # tools of the runner that nothing here uses.
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/download-artifact@v8
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: app
-          key: android
-      - id: toolchain
-        run: echo "id=$(make -s android-toolchain-id)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        with:
-          path: app/toolchain/android
-          key: android-toolchain-${{ steps.toolchain.outputs.id }}
-      - uses: actions/cache@v6
-        with:
-          path: app/toolchain/tauri
-          key: tauri-cli-2-android
-      - run: make android-sdk
+          name: linux-arm64
+          path: extra-apps
       - name: Signing key
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -112,63 +93,41 @@ jobs:
             printf %s "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/android.keystore"
             echo "ANDROID_KEYSTORE=$RUNNER_TEMP/android.keystore" >> "$GITHUB_ENV"
           else
-            echo "::notice::No signing key here: the applications are signed with a throwaway key."
+            echo "::notice::No signing key here: the Android application is signed with a throwaway key."
           fi
-      - run: make app-android app-android-debug
+      # For x86-64 and ARM: QEMU runs the ARM part of the image. Only a version tag publishes it.
+      - run: |
+          docker run --privileged --rm tonistiigi/binfmt --install arm64
+          docker buildx create --use
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
         env:
-          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS || 'throwaway-key' }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: make apps EXTRA_APPS=extra-apps BUILD_FLAGS="--cache-from type=registry,ref=$CACHE"
+      # The same build again, from the builder's cache, into the image this time.
+      - run: >
+          make image EXTRA_APPS=extra-apps IMAGE="ghcr.io/$GITHUB_REPOSITORY"
+          PUSH=${{ startsWith(github.ref, 'refs/tags/v') && '1' || '' }}
+          BUILD_FLAGS="--cache-from type=registry,ref=$CACHE $CACHE_TO"
+        env:
+          CACHE_TO: ${{ startsWith(github.ref, 'refs/tags/v') && format('--cache-to type=registry,ref={0},mode=max,image-manifest=true', env.CACHE) || '' }}
       - uses: actions/upload-artifact@v7
         with:
-          name: android
+          name: apps
           if-no-files-found: error
-          path: app/dist/yuzu-android*.apk
-
-  linux:
-    # Not ubuntu-latest: the application runs on the system it is built on or a later
-    # one, so it is built on the oldest image there is. Once per architecture: it is not
-    # cross-compiled.
-    strategy:
-      matrix:
-        include:
-          - { arch: x64, runner: ubuntu-24.04 }
-          - { arch: arm64, runner: ubuntu-24.04-arm }
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: app
-          key: linux-${{ matrix.arch }}
-      - uses: actions/cache@v6
-        with:
-          path: app/toolchain/tauri
-          key: tauri-cli-2-linux-${{ matrix.arch }}
-      - run: make linux-deps tauri-cli
-      - run: make app-linux app-linux-debug
-      - uses: actions/upload-artifact@v7
-        with:
-          name: linux-${{ matrix.arch }}
-          if-no-files-found: error
-          path: |
-            app/dist/yuzu-linux*.tar.gz
-            app/dist/yuzu-linux*.AppImage
+          path: app/dist/yuzu-*
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, docker, windows, android, linux]
+    needs: [test, image]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
+          name: apps
           path: dist
-          merge-multiple: true
       - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
